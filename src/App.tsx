@@ -129,6 +129,11 @@ import { AddMemberPanel, ManageOrgPanel } from './components/ManageOrgPanel';
 import { CycleSettingsPanel } from './components/CycleSettingsPanel';
 import { AmerLogo } from './components/AmerLogo';
 import {
+  ReminderBell,
+  ReminderProvider,
+  ReminderSettingsCard,
+} from './components/ReminderCenter';
+import {
   Modal,
   StatCard,
   SectionTitle,
@@ -275,14 +280,16 @@ export default function App() {
   // 4) الدخول للتطبيق — جلسة Supabase ناجحة + مساحة عمل محددة.
   return (
     <ToastProvider>
-      <WalkInApp
-        key={workspace}
-        account={workspace}
-        profile={profile}
-        onLogout={() => void signOutFromSupabase()}
-        onSwitchWorkspace={() => setSwitching(true)}
-        onSwitchBranch={switchBranch}
-      />
+      <ReminderProvider>
+        <WalkInApp
+          key={workspace}
+          account={workspace}
+          profile={profile}
+          onLogout={() => void signOutFromSupabase()}
+          onSwitchWorkspace={() => setSwitching(true)}
+          onSwitchBranch={switchBranch}
+        />
+      </ReminderProvider>
     </ToastProvider>
   );
 }
@@ -2227,6 +2234,8 @@ function WalkInApp({
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
+                {/* تذكيرات الميل — 11:55 AM و 6:55 PM (الإعداد الكامل في «الهيكل»). */}
+                <ReminderBell className="hidden md:grid" />
                 <button
                   type="button"
                   onClick={() => setDarkMode((value) => !value)}
@@ -2877,6 +2886,9 @@ function WalkInApp({
                   onToggleManagerDisabled={toggleManagerDisabled}
                   onToggleSalesDisabled={toggleSalesDisabled}
                 />
+
+                {/* Daily email reminders — 11:55 AM (attendance) / 6:55 PM (Walk in). */}
+                <ReminderSettingsCard />
 
                 {/* Bottom: backup/restore + device sync. */}
                 <div className="flex items-center gap-2 pt-1">
