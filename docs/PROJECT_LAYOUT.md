@@ -464,6 +464,48 @@ appear **0** times (the banner above is gone).
 
 If the marker is missing, the change was made in a file the build never reads.
 
+## تذكيرات الميل — 11:55 AM و 6:55 PM
+
+`src/lib/reminders.ts` + `src/components/ReminderCenter.tsx` add two daily
+reminders in the **device's local time**:
+
+| الميعاد | التذكير |
+| --- | --- |
+| `11:55 AM` | «ابعت ميل شيت الحضور» |
+| `06:55 PM` | «ابعت ميل الـ Walk in اليومي» |
+
+* `ReminderProvider` is mounted **once** inside `<ToastProvider>` in `App.tsx`,
+  so there is one scheduler. The header bell (`ReminderBell`, `md+` only so the
+  phone header does not overflow) and the «الهيكل» card (`ReminderSettingsCard`,
+  placed after `ManageOrgPanel`) only read the same context.
+* When a reminder fires the user gets **all** of: an in-app alert card
+  (`role="alertdialog"`, «تم» / «بعد 5 دقايق» / replay-sound), a Web Audio chime,
+  an Arabic `speechSynthesis` line, and — when permission is granted — a system
+  `Notification` (`tag: amer-<id>`, `requireInteraction`).
+* **One fire per reminder per local day** (`fired[id] = YYYY-MM-DD` in
+  `localStorage`). A snooze clears the fired mark and sets `snoozeUntil`.
+  A `firedKeyRef` guard keeps React StrictMode's double effect from firing twice.
+* The scheduler ticks every 15s and also on `visibilitychange`/`focus` (exposed
+  tabs are throttled by Chrome). A reminder may still fire up to
+  `REMINDER_GRACE_MINUTES` (20) late, so a tab opened at 12:05 still shows the
+  11:55 reminder; after that it is skipped instead of popping up hours later.
+* Audio needs a user gesture: the provider listens for the first
+  `pointerdown`/`keydown` anywhere and creates/resumes the `AudioContext`
+  (`unlockReminderAudio`), which is why the chime can play later while the user
+  is on another tab.
+* Settings and the fired/snoozed log live in `localStorage`
+  (`amer_reminder_settings_v1`, `amer_reminder_log_v1`) — per device, shared by
+  SITE and RESTA because the email times are the same for both branches.
+* The reminder cannot fire when the app is fully closed: the page must be open
+  (a browser tab or the installed PWA). The settings modal says so explicitly.
+  Do **not** add a service worker for this — the app deliberately unregisters
+  every worker in `index.html`.
+
+Pure scheduling helpers (`dueReminders`, `markReminderFired`, `snoozeReminder`,
+`nextReminder`, `clockLabel`, `describeGap`, `localDateKey`) are covered by
+`src/lib/reminders.test.ts`. Build markers: `تذكيرات الميل` and
+`amer_reminder_settings_v1` must appear in `dist/index.html`.
+
 ## Consequence
 
 The stale root-level duplicates (`App.tsx`, `sync.ts`, `walkin.ts`, `auth.ts`,
