@@ -27,6 +27,7 @@ import {
   MicOff,
   Play,
   Send,
+  Smartphone,
   Volume2,
   X,
 } from 'lucide-react';
@@ -59,6 +60,16 @@ import type {
   ReminderPermission,
   ReminderSettings,
 } from '../lib/reminders';
+import {
+  disablePush,
+  enablePush,
+  getPushEndpoint,
+  pushSupport,
+  registerPushWorker,
+  sendTestPush,
+  syncPushSettings,
+} from '../lib/push';
+import type { EnablePushResult } from '../lib/push';
 import { Modal } from './ui';
 import { cn } from '../utils/cn';
 
@@ -67,6 +78,30 @@ interface ActiveReminder {
   /** «جرّب» from the settings — shown but not recorded as today's reminder. */
   preview: boolean;
 }
+
+interface PushUiState {
+  supported: boolean;
+  insecure: boolean;
+  endpoint: string | null;
+  busy: boolean;
+  error: string | null;
+  test: 'idle' | 'sending' | 'sent' | 'failed';
+}
+
+const pushErrorText = (result: Extract<EnablePushResult, { ok: false }>): string => {
+  switch (result.reason) {
+    case 'insecure':
+      return 'الإشعارات محتاجة HTTPS — افتح التطبيق على رابطه الرسمي.';
+    case 'unsupported':
+      return 'المتصفح ده مش بيدعم Web Push. جرّب Chrome/Edge، أو Safari مع التطبيق مثبّت على الشاشة.';
+    case 'denied':
+      return 'الإشعارات مقفولة من إعدادات المتصفح/الجهاز — اسمح بيها وبعدين جرّب تاني.';
+    case 'default':
+      return 'لازم توافق على الإشعارات عشان نفعّلها.';
+    default:
+      return `تعذّر التفعيل: ${result.detail ?? 'خطأ غير معروف'}`;
+  }
+};
 
 interface ReminderCenterValue {
   settings: ReminderSettings;
@@ -105,6 +140,17 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [permission, setPermission] = useState<ReminderPermission>(reminderPermission);
   const [now, setNow] = useState(() => Date.now());
+  const [push, setPush] = useState<PushUiState>(() => {
+    const support = pushSupport();
+    return {
+      supported: support.supported,
+      insecure: support.reason === 'insecure',
+      endpoint: null,
+      busy: false,
+      error: null,
+      test: 'idle',
+    };
+  });
 
   /** `${id}:${localDay}` already handled — survives StrictMode double effects. */
   const firedKeyRef = useRef('');
@@ -143,6 +189,78 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', sync);
       document.removeEventListener('visibilitychange', sync);
     };
+  }, []);
+
+  // Web Push: register the worker (when already allowed) and read the endpoint.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (!pushSupport().supported) return;
+      try {
+        if (Notification.permission === 'granted') await registerPushWorker();
+      } catch {
+        /* registration is retried when the user enables push */
+      }
+      const endpoint = await getPushEndpoint();
+      if (!cancelled) setPush((current) => ({ ...current, endpoint }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Keep the server copy of the switches / timezone in step with the local UI.
+  useEffect(() => {
+    const endpoint = push.endpoint;
+    if (!endpoint) return;
+    const timer = window.setTimeout(() => {
+      void syncPushSettings(endpoint, {
+        enabled: settings.enabled,
+        attendance: settings.items['attendance-email'],
+        walkin: settings.items['walkin-email'],
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [push.endpoint, settings.enabled, settings.items]);
+
+  const enablePushNow = useCallback(async () => {
+    setPush((current) => ({ ...current, busy: true, error: null, test: 'idle' }));
+    const result = await enablePush({
+      attendance: settings.items['attendance-email'],
+      walkin: settings.items['walkin-email'],
+    });
+    if (!result.ok) {
+      setPush((current) => ({ ...current, busy: false, error: pushErrorText(result) }));
+      return;
+    }
+    setPush((current) => ({ ...current, busy: false, endpoint: result.endpoint, error: null }));
+    // The server now sends the OS notification — turn the duplicate local one off.
+    setSettings((current) => ({ ...current, systemNotifications: false }));
+  }, [settings.items, setSettings]);
+
+  const disablePushNow = useCallback(async () => {
+    setPush((current) => ({ ...current, busy: true, error: null, test: 'idle' }));
+    const ok = await disablePush();
+    setPush((current) => ({
+      ...current,
+      busy: false,
+      endpoint: ok ? null : current.endpoint,
+      error: ok ? null : 'تعذّر إيقاف الإشعارات — جرّب تاني.',
+    }));
+  }, []);
+
+  const testPushNow = useCallback(async () => {
+    setPush((current) => ({ ...current, test: 'sending', error: null }));
+    const result = await sendTestPush();
+    const detail =
+      result.detail === 'no-subscription'
+        ? 'مفيش اشتراك محفوظ على السيرفر — أوقف التفعيل وفعّله تاني.'
+        : result.detail;
+    setPush((current) => ({
+      ...current,
+      test: result.ok ? 'sent' : 'failed',
+      error: result.ok ? null : `تعذّر إرسال إشعار التجربة${detail ? ` (${detail})` : ''}.`,
+    }));
   }, []);
 
   const announce = useCallback(
@@ -261,6 +379,10 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
         permission={permission}
         requestPermission={requestPermission}
         preview={preview}
+        push={push}
+        onEnablePush={enablePushNow}
+        onDisablePush={disablePushNow}
+        onTestPush={testPushNow}
       />
     </ReminderCtx.Provider>
   );
@@ -432,6 +554,10 @@ function ReminderSettingsModal({
   permission,
   requestPermission,
   preview,
+  push,
+  onEnablePush,
+  onDisablePush,
+  onTestPush,
 }: {
   open: boolean;
   onClose: () => void;
@@ -440,6 +566,10 @@ function ReminderSettingsModal({
   permission: ReminderPermission;
   requestPermission: () => void;
   preview: (def: ReminderDef) => void;
+  push: PushUiState;
+  onEnablePush: () => void;
+  onDisablePush: () => void;
+  onTestPush: () => void;
 }) {
   return (
     <Modal
@@ -544,6 +674,70 @@ function ReminderSettingsModal({
           </div>
         </div>
 
+        <div className="rounded-2xl border border-ink-100 p-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
+              <Smartphone className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-extrabold text-ink-900">
+                إشعارات Web Push
+                <span className="badge badge-blue">والتطبيق مقفول</span>
+              </p>
+              <p className="mt-0.5 text-[11px] font-semibold leading-snug text-ink-400">
+                {!push.supported
+                  ? push.insecure
+                    ? 'محتاجة HTTPS — افتح التطبيق على رابطه الرسمي.'
+                    : 'المتصفح ده مش بيدعم Web Push. جرّب Chrome/Edge، أو Safari مع التطبيق مثبّت على الشاشة.'
+                  : push.endpoint
+                    ? 'مفعّلة على الجهاز ده — السيرفر بيبعت التذكير في ميعاده حتى لو التطبيق مقفول.'
+                    : 'فعّلها عشان يوصلك إشعار على الموبايل/الكمبيوتر في الميعاد حتى لو التطبيق مقفول.'}
+              </p>
+            </div>
+            {push.endpoint ? (
+              <button
+                type="button"
+                onClick={onDisablePush}
+                disabled={push.busy}
+                className="btn btn-neutral shrink-0 !px-3 !py-2 !text-[12px]"
+              >
+                إيقاف
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onEnablePush}
+                disabled={!push.supported || push.busy}
+                className="btn btn-primary shrink-0 !px-3 !py-2 !text-[12px]"
+              >
+                {push.busy ? 'جارٍ التفعيل…' : 'تفعيل'}
+              </button>
+            )}
+          </div>
+          {push.endpoint && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onTestPush}
+                disabled={push.test === 'sending'}
+                className="btn btn-neutral !py-2 !text-[12px]"
+              >
+                <BellRing className="size-3.5" />
+                {push.test === 'sending' ? 'جارٍ الإرسال…' : 'جرّب إشعار Web Push'}
+              </button>
+              {push.test === 'sent' && <span className="badge badge-green">اتبعت — استنى الإشعار</span>}
+              {push.test === 'failed' && <span className="badge badge-red">فشل الإرسال</span>}
+            </div>
+          )}
+          {push.error && (
+            <p className="mt-2 text-[11px] font-bold leading-snug text-brand-600">{push.error}</p>
+          )}
+          <p className="mt-2 text-[10.5px] font-semibold leading-relaxed text-ink-400">
+            آيفون: لازم تضيف التطبيق للشاشة الرئيسية (iOS 16.4+) الأول. أندرويد وكروم بيشتغلوا
+            مباشرة. التذكير بيتبعت من السيرفر كل دقيقة ومرة واحدة بس في اليوم لكل تذكير.
+          </p>
+        </div>
+
         <div className="grid gap-2 sm:grid-cols-2">
           {REMINDERS.map((def) => (
             <button
@@ -559,9 +753,10 @@ function ReminderSettingsModal({
         </div>
 
         <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-[11px] font-semibold leading-relaxed text-ink-400">
-          التذكيرات بتشتغل والتطبيق مفتوح (تاب في المتصفح أو التطبيق مثبّت على الشاشة). لو فتحت
-          التطبيق بعد الميعاد خلال {REMINDER_GRACE_MINUTES} دقيقة، التذكير هيظهر فوراً. الصوت
-          محتاج أول لمسة في التطبيق عشان المتصفح يسمح بالتشغيل.
+          التذكير الجوه التطبيق بيشتغل والتطبيق مفتوح (تاب في المتصفح أو التطبيق مثبّت على الشاشة)،
+          ولو فتحت التطبيق بعد الميعاد خلال {REMINDER_GRACE_MINUTES} دقيقة هيظهر فوراً. Web Push
+          بيكمّل لما التطبيق يكون مقفول: السيرفر بيبعت الإشعار في ميعاده. الصوت محتاج أول لمسة في
+          التطبيق عشان المتصفح يسمح بالتشغيل.
         </p>
       </div>
     </Modal>

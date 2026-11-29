@@ -15,7 +15,7 @@ src/components/*.tsx  → UI
 src/lib/*.ts          → sync, auth, walk-in engine, excel, backups
 src/utils/cn.ts
 src/index.css
-public/               → icons + manifest (copied verbatim)
+public/               → icons + manifest + push-sw.js (copied verbatim)
 ```
 
 `vite build` bundles from `index.html` only. `tsconfig.json` also limits
@@ -505,6 +505,44 @@ Pure scheduling helpers (`dueReminders`, `markReminderFired`, `snoozeReminder`,
 `nextReminder`, `clockLabel`, `describeGap`, `localDateKey`) are covered by
 `src/lib/reminders.test.ts`. Build markers: `تذكيرات الميل` and
 `amer_reminder_settings_v1` must appear in `dist/index.html`.
+
+### Web Push — the reminders keep working with the app closed
+
+Full setup/ops details: `docs/PUSH_SETUP.md`.
+
+```
+settings modal «إشعارات Web Push» → enablePush()
+  → /push-sw.js (push-only worker: no fetch, no cache)
+  → push_subscriptions row (user + endpoint + timezone + switches)
+pg_cron (every minute) → edge function push-reminders
+  → local 11:55 / 18:55 in the subscriber's timezone
+  → claim_push_slot (one send per day) → web-push encrypt + VAPID → push service
+```
+
+* **Do not** turn `/push-sw.js` into an app-shell worker. It has no fetch
+  handler and no cache; `index.html`'s purge script keeps exactly this worker
+  and removes every other registration/cache. That is what preserves the
+  "never serve a stale build" rule while enabling push.
+* The client files: `src/lib/pushUtils.ts` (pure helpers + VAPID **public**
+  key, tested in `pushUtils.test.ts`) and `src/lib/push.ts` (SW registration,
+  `PushManager`, Supabase RPCs, test push). The private VAPID key and the cron
+  secret live only in Supabase secrets/vault.
+* The push path and the in-app path are independent. Enabling Web Push turns
+  the *local* `systemNotifications` switch off to avoid two OS notifications
+  at 11:55; the in-app card + chime stay.
+* The settings modal shows the three states: unsupported / insecure (no
+  HTTPS) / enabled, plus «جرّب إشعار Web Push» (edge function with the user's
+  JWT, sends to that user's devices only).
+* Server side lives outside the Vite bundle:
+  `supabase/functions/push-reminders/index.ts` (deployed, `verify_jwt: false`,
+  guarded by `x-cron-secret` / user JWT). Database objects:
+  `push_subscriptions`, `register_push_subscription`, `update_push_subscription`,
+  `claim_push_slot`, `release_push_slot`; cron jobs `amer-push-reminders`
+  (every minute) and `amer-push-cleanup` (daily).
+* iPhone: iOS 16.4+ **and** the PWA added to the Home Screen — surface this in
+  the settings copy rather than silently failing.
+* Build markers: `push-sw.js` and `register_push_subscription` in
+  `dist/index.html`, and `dist/push-sw.js` must exist (copied from `public/`).
 
 ## Consequence
 
