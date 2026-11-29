@@ -10,8 +10,9 @@ createRoot(document.getElementById("root")!).render(
 );
 
 /*
- * This app deliberately registers NO service worker.
- * An inline script in index.html removes any worker/cache left by older
- * builds so a stale "connection settings" / previous-app screen can never
- * be served in front of the login page.
+ * The only service worker this app registers is /push-sw.js (Web Push
+ * notifications only — no fetch handler, no cache, never serves the app).
+ * An inline script in index.html removes every other worker/cache left by
+ * older builds so a stale "connection settings" / previous-app screen can
+ * never be served in front of the login page.
  */

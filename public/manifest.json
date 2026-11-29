@@ -1,7 +1,9 @@
 {
   "name": "Amer Group | منظم الـ Walk-In",
   "short_name": "Amer Group",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#E30613",
   "theme_color": "#E30613",

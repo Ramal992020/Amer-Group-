@@ -35,6 +35,8 @@
       It unregisters any service worker left behind by older builds
       (which served a cached connection-settings / Excel screen) and
       wipes every cache so the current login page is always shown.
+      The only exception is /push-sw.js — the push-only worker that never
+      caches or serves the app (see src/lib/push.ts).
     -->
     <script>
       (function () {
@@ -53,11 +55,20 @@
             navigator.serviceWorker
               .getRegistrations()
               .then(function (regs) {
-                regs.forEach(function (reg) {
+                // /push-sw.js is the ONE worker we keep: it only receives Web
+                // Push notifications from Supabase, has no fetch handler and
+                // caches nothing, so it can never serve a stale build. Every
+                // other worker/cache from older builds is still removed.
+                var stale = regs.filter(function (reg) {
+                  var worker = reg.active || reg.waiting || reg.installing;
+                  var url = worker && worker.scriptURL ? worker.scriptURL : '';
+                  return url.indexOf('/push-sw.js') === -1;
+                });
+                stale.forEach(function (reg) {
                   try { reg.unregister(); } catch (e) {}
                 });
                 // Reload once if an old worker was actually controlling us.
-                if (regs.length && !localStorage.getItem('amer_sw_purged')) {
+                if (stale.length && !localStorage.getItem('amer_sw_purged')) {
                   localStorage.setItem('amer_sw_purged', '1');
                   window.location.replace(
                     window.location.pathname + '?v=' + Date.now() + window.location.hash
