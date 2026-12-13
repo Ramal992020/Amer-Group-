@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, Check, ChevronDown, Crown, Download, MoreHorizontal, Network, Pencil, Plus, Search, Trash2, UserCheck, UserPlus, UserRound, Users, X } from 'lucide-react';
+import { ArrowLeftRight, Ban, Check, ChevronDown, Crown, Download, MoreHorizontal, Network, Pencil, Plus, Search, Trash2, UserCheck, UserPlus, UserRound, Users, X } from 'lucide-react';
 import type { HeadGroup, ManagerTeam, SalesPerson } from '../lib/walkin';
 import { isHeadDisabled, isPersonDisabled, isTeamDisabled } from '../lib/walkin';
 import { isDefaultHiddenFromAttendance } from '../lib/attendanceVisibility';
@@ -24,6 +24,7 @@ interface Props {
   onRenameHead: (id: string, name: string, ar?: string) => void;
   onRenameManager: (id: string, name: string, ar?: string) => void;
   onRenameSales: (id: string, name: string) => void;
+  onTransferSales: (id: string, managerId: string) => void;
   onUpdateSalesDetails: (id: string, phone: string, shiftTime: string) => void;
   onUpdateManagerDetails: (id: string, phone: string) => void;
   onToggleHeadDisabled: (id: string, disabled: boolean) => void;
@@ -44,6 +45,11 @@ interface Draft {
   ar: string;
   phone: string;
   shiftTime: string;
+}
+
+interface TransferDraft {
+  salesId: string;
+  managerId: string;
 }
 
 /** Compact rename form — edits the name in place instead of deleting + re-adding. */
@@ -160,6 +166,81 @@ function NameEditor({
           حفظ التعديل
         </button>
         <button type="button" onClick={onCancel} className="btn btn-neutral" style={compactBtn}>
+          <X className="size-3.5" />
+          إلغاء
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Move a sales employee in place, preserving their attendance identity. */
+function TransferEditor({
+  person,
+  sourceManagerId,
+  sourceTeamName,
+  managers,
+  heads,
+  sales,
+  managerId,
+  onManagerId,
+  onSave,
+  onCancel,
+}: {
+  person: SalesPerson;
+  sourceManagerId: string;
+  sourceTeamName: string;
+  managers: ManagerTeam[];
+  heads: HeadGroup[];
+  sales: SalesPerson[];
+  managerId: string;
+  onManagerId: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  const destinations = managers.filter((manager) => manager.id !== sourceManagerId);
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+      className="w-full space-y-2 rounded-xl border border-brand-200 bg-brand-50/60 p-3"
+    >
+      <div>
+        <p className="text-[12px] font-extrabold text-brand-700">نقل {person.name} إلى تيم آخر</p>
+        <p className="mt-0.5 text-[11px] font-semibold text-ink-500">من تيم {sourceTeamName}</p>
+      </div>
+      <label className="field-label" htmlFor={`transfer-team-${person.id}`}>التيم الجديد</label>
+      <select
+        autoFocus
+        id={`transfer-team-${person.id}`}
+        value={managerId}
+        onChange={(event) => onManagerId(event.target.value)}
+        className="field"
+        style={{ padding: '0.45rem 0.65rem', fontSize: '13px' }}
+      >
+        <option value="">اختر التيم الجديد</option>
+        {destinations.map((manager) => {
+          const head = heads.find((item) => item.id === manager.headId);
+          const disabled = isTeamDisabled(manager, sales, heads);
+          return (
+            <option key={manager.id} value={manager.id}>
+              {manager.name}{head ? ` — ${head.name}` : ''}{disabled ? ' (معطّل)' : ''}
+            </option>
+          );
+        })}
+      </select>
+      <p className="rounded-lg bg-white/80 px-2.5 py-2 text-[10.5px] leading-relaxed text-ink-500">
+        سيظل الحضور والعدادات محفوظة، ويظل السجل السابق مرتبطاً بالتيم الذي تم فيه.
+      </p>
+      <div className="flex gap-1.5">
+        <button type="submit" disabled={!managerId} className="btn btn-primary flex-1" style={{ padding: '0.5rem 0.75rem', fontSize: '12px' }}>
+          <ArrowLeftRight className="size-3.5" />
+          نقل الموظف
+        </button>
+        <button type="button" onClick={onCancel} className="btn btn-neutral" style={{ padding: '0.5rem 0.75rem', fontSize: '12px' }}>
           <X className="size-3.5" />
           إلغاء
         </button>
@@ -373,6 +454,7 @@ export function ManageOrgPanel({
   onRenameHead,
   onRenameManager,
   onRenameSales,
+  onTransferSales,
   onUpdateSalesDetails,
   onUpdateManagerDetails,
   onToggleHeadDisabled,
@@ -384,6 +466,7 @@ export function ManageOrgPanel({
 }: Props) {
   const toast = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [transferDraft, setTransferDraft] = useState<TransferDraft | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'disabled'>('active');
   const [query, setQuery] = useState('');
 
@@ -398,7 +481,28 @@ export function ManageOrgPanel({
   const inactiveFilterCount = disabledSalesCount + hiddenSalesCount;
 
   const startEdit = (kind: Kind, id: string, name: string, ar = '', phone = '', shiftTime = '10:00') => {
+    setTransferDraft(null);
     setDraft({ kind, id, name, ar, phone, shiftTime });
+  };
+
+  const startTransfer = (person: SalesPerson) => {
+    setDraft(null);
+    setTransferDraft({ salesId: person.id, managerId: '' });
+  };
+
+  const saveTransfer = () => {
+    if (!transferDraft) return;
+    const person = sales.find((item) => item.id === transferDraft.salesId);
+    const source = person && managers.find((manager) => manager.id === person.managerId);
+    const destination = managers.find((manager) => manager.id === transferDraft.managerId);
+    if (!person || person.isManager || !source || !destination || source.id === destination.id) {
+      toast('error', 'تعذر نقل الموظف؛ تأكد من اختيار تيم مختلف');
+      return;
+    }
+
+    onTransferSales(person.id, destination.id);
+    toast('success', `تم نقل ${person.name} من تيم ${source.name} إلى تيم ${destination.name}`);
+    setTransferDraft(null);
   };
 
   const saveDraft = () => {
@@ -451,7 +555,7 @@ export function ManageOrgPanel({
         }
       }}><Download className="size-4" />تحميل Excel المفعلين</button>
       <p className="mb-4 text-xs leading-relaxed text-ink-500">يشمل الكشف الموظفين المفعلين فقط، ولا يشمل Perry.</p>
-      <p className="mb-4 text-xs leading-relaxed text-ink-500">افتح الفريق لعرض أعضائه، واستخدم قائمة الخيارات للتعديل أو التعطيل أو الحذف. التغييرات تظهر في SITE و RESTA.</p>
+      <p className="mb-4 text-xs leading-relaxed text-ink-500">افتح الفريق لعرض أعضائه، واستخدم قائمة الخيارات للتعديل أو النقل إلى تيم آخر أو التعطيل أو الحذف. التغييرات تظهر في SITE و RESTA.</p>
       <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-xl bg-ink-100 p-1">
         {[
           { id: 'all' as const, label: `الكل (${sales.length})` },
@@ -522,6 +626,24 @@ export function ManageOrgPanel({
                       {members.map(s => {
                         const disabled = isPersonDisabled(s, managers, heads);
                         const hidden = isHiddenByDefault(s);
+                        if (transferDraft?.salesId === s.id) {
+                          return (
+                            <div key={s.id}>
+                              <TransferEditor
+                                person={s}
+                                sourceManagerId={m.id}
+                                sourceTeamName={m.name}
+                                managers={managers}
+                                heads={heads}
+                                sales={sales}
+                                managerId={transferDraft.managerId}
+                                onManagerId={(managerId) => setTransferDraft((current) => current ? { ...current, managerId } : current)}
+                                onSave={saveTransfer}
+                                onCancel={() => setTransferDraft(null)}
+                              />
+                            </div>
+                          );
+                        }
                         if (draft?.kind === 'sales' && draft.id === s.id) return <div key={s.id}>{editor(`تعديل بيانات ${s.name}`, false, true)}</div>;
                         return (
                           <div key={s.id} className="flex items-center gap-3 rounded-xl border border-ink-100 bg-ink-50/40 p-3">
@@ -535,6 +657,18 @@ export function ManageOrgPanel({
                                 {(disabled || hidden) && !headDisabled && !teamDisabled && <button type="button" className={actionClass} onClick={() => { onToggleSalesDisabled(s.id, false); toast('success', `تم تفعيل ${s.name}`); }}><UserCheck className="size-4" />تفعيل</button>}
                                 {!disabled && <button type="button" className={actionClass} onClick={() => { onToggleSalesDisabled(s.id, true); toast('info', `تم تعطيل ${s.name}`); }}><Ban className="size-4" />تعطيل</button>}
                                 <button type="button" className={actionClass} onClick={() => startEdit('sales', s.id, s.name, '', s.phone ?? (s.isManager ? m.phone : '') ?? '', s.shiftTime || '10:00')}><Pencil className="size-4" />تعديل</button>
+                                {!s.isManager && managers.some((manager) => manager.id !== s.managerId) && (
+                                  <button
+                                    type="button"
+                                    className={actionClass}
+                                    onClick={(event) => {
+                                      startTransfer(s);
+                                      event.currentTarget.closest('details')?.removeAttribute('open');
+                                    }}
+                                  >
+                                    <ArrowLeftRight className="size-4" />نقل إلى تيم آخر
+                                  </button>
+                                )}
                                 {!s.isManager && <button type="button" className={actionClass} onClick={() => { if (window.confirm(`حذف السيلز "${s.name}"؟`)) { onDeleteSales(s.id); toast('info', `تم حذف ${s.name}`); } }}><Trash2 className="size-4" />حذف</button>}
                               </div>
                             </details>

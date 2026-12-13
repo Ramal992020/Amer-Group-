@@ -15,6 +15,7 @@ import {
   renameHead,
   renameManager,
   renameSalesPerson,
+  transferSalesPerson,
 } from './org.ts';
 import type { OrgState } from './org.ts';
 
@@ -215,6 +216,54 @@ test('renameSalesPerson is a no-op for unknown IDs / blank names', () => {
   assert.equal(renameSalesPerson(before, 'nobody', 'X'), before);
   assert.equal(renameSalesPerson(before, 'manar', '  '), before);
   assert.equal(renameSalesPerson(before, 'manar', 'Manar'), before);
+});
+
+// ─────────────────────────── Team transfers ───────────────────────────
+
+test('transferSalesPerson changes the current team while preserving identity and history', () => {
+  const person = {
+    id: 'transfer-me',
+    name: 'Transfer Me',
+    managerId: 'ahmed',
+    headId: 'khaled',
+    phone: '01012345678',
+    shiftTime: '11:30',
+    disabled: true,
+  };
+  const before = org({
+    sales: [...clone(SALES), person],
+    history: [
+      assignment({
+        salesId: person.id,
+        salesName: person.name,
+        managerId: 'ahmed',
+        managerName: 'Ahmed Yossry',
+        headId: 'khaled',
+        headName: 'Khaled Youssef',
+      }),
+    ],
+    carryOver: carry({ salesId: person.id, salesName: person.name }),
+  });
+
+  const after = transferSalesPerson(before, person.id, 'shehata');
+  const moved = after.sales.find((s) => s.id === person.id);
+
+  assert.deepEqual(moved, { ...person, managerId: 'shehata', headId: 'wael' });
+  assert.equal(after.sales.length, before.sales.length);
+  assert.equal(after.history, before.history);
+  assert.equal(after.carryOver, before.carryOver);
+  assert.equal(after.managers, before.managers);
+  // The old assignment remains a record of the team at the time of service.
+  assert.equal(after.history[0].managerId, 'ahmed');
+  assert.equal(after.history[0].headId, 'khaled');
+});
+
+test('transferSalesPerson is a no-op for invalid, unchanged, or manager-row transfers', () => {
+  const before = org();
+  assert.equal(transferSalesPerson(before, 'nobody', 'shehata'), before);
+  assert.equal(transferSalesPerson(before, 'manar', 'missing-team'), before);
+  assert.equal(transferSalesPerson(before, 'manar', 'ahmed'), before);
+  assert.equal(transferSalesPerson(before, 'ahmed-yossry', 'shehata'), before);
 });
 
 // ───────────────── Integration with the team cycle ─────────────────
