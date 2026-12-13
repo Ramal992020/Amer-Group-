@@ -72,6 +72,7 @@ import {
   setHeadDisabled,
   setManagerDisabled,
   setSalesPersonDisabled,
+  transferSalesPerson,
 } from './lib/org';
 import type { OrgState } from './lib/org';
 import type {
@@ -1431,6 +1432,12 @@ function WalkInApp({
 
   const updateSalesName = (salesId: string, name: string) => {
     commitOrg(renameSalesPerson(orgState(), salesId, name));
+  };
+
+  const moveSalesToTeam = (salesId: string, managerId: string) => {
+    const current = orgState();
+    const next = transferSalesPerson(current, salesId, managerId);
+    if (next !== current) commitOrg(next);
   };
 
   /**
@@ -2877,6 +2884,7 @@ function WalkInApp({
                   onRenameHead={updateHeadName}
                   onRenameManager={updateManagerName}
                   onRenameSales={updateSalesName}
+                  onTransferSales={moveSalesToTeam}
                   onUpdateSalesDetails={updateSalesDetails}
                   onUpdateManagerDetails={updateManagerDetails}
                   onDeleteHead={deleteHead}

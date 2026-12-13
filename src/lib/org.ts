@@ -211,6 +211,27 @@ export function renameSalesPerson(org: OrgState, salesId: string, name: string):
   };
 }
 
+/**
+ * Move a sales employee to another manager's team without changing their ID.
+ * Attendance and counters are keyed by that stable ID, so they stay intact;
+ * served assignments and yesterday's carry-over are snapshots and deliberately
+ * remain on the team they referred to at the time.
+ *
+ * A manager's own attendance row cannot be moved independently of their team.
+ */
+export function transferSalesPerson(org: OrgState, salesId: string, managerId: string): OrgState {
+  const person = org.sales.find((s) => s.id === salesId);
+  const destination = org.managers.find((m) => m.id === managerId);
+  if (!person || person.isManager || !destination || person.managerId === destination.id) return org;
+
+  return {
+    ...org,
+    sales: org.sales.map((s) =>
+      s.id === salesId ? { ...s, managerId: destination.id, headId: destination.headId } : s,
+    ),
+  };
+}
+
 // ───────────── Disabling / re-enabling members without deleting them ─────────────
 
 /**
