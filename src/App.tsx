@@ -121,6 +121,7 @@ import { decideSync, nextLocalRevision, pendingStampOf, referenceStamp } from '.
 import { CurrentTurn } from './components/CurrentTurn';
 import type { BranchVisit, TeamMemberOption, UpcomingTeam } from './components/CurrentTurn';
 import { AttendanceBoard } from './components/AttendanceBoard';
+import { HomeMessageActions } from './components/HomeMessageActions';
 import { HistoryPanel } from './components/HistoryPanel';
 import { ClientExcelBuilder } from './components/ClientExcelBuilder';
 import { ClientRegistration } from './components/ClientRegistration';
@@ -2323,22 +2324,7 @@ function WalkInApp({
                       </span>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => go('today')}
-                    className="btn btn-neutral flex h-[68px] w-full flex-col gap-1.5 px-1 text-[11px] sm:h-auto sm:flex-row sm:px-3 sm:text-[13px]"
-                  >
-                    <CalendarCheck className="size-[18px] text-brand-600" />
-                    <span>تسجيل الحضور</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => go('log')}
-                    className="btn btn-neutral flex h-[68px] w-full flex-col gap-1.5 px-1 text-[11px] sm:h-auto sm:flex-row sm:px-3 sm:text-[13px]"
-                  >
-                    <FileText className="size-[18px] text-brand-600" />
-                    <span>السجل</span>
-                  </button>
+                  <HomeMessageActions account={account} />
                 </nav>
 
                 {/* current turn + quick actions */}
