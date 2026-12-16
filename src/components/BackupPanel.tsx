@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Clock, Download, HardDrive, RotateCcw, ShieldCheck, Upload } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Clock, Download, HardDrive, RotateCcw, ShieldCheck, Upload } from 'lucide-react';
 import type { PersistedWalkin } from '../lib/walkin';
 import {
   downloadBackup,
@@ -8,6 +8,7 @@ import {
   type AutomaticBackup,
 } from '../lib/backups';
 import { SectionTitle, useToast } from './ui';
+import { cn } from '../utils/cn';
 
 interface Props {
   account: string;
@@ -34,6 +35,7 @@ export function BackupPanel({ account, state, onRestore }: Props) {
   const toast = useToast();
   const [backups, setBackups] = useState<AutomaticBackup[]>([]);
   const [restoring, setRestoring] = useState(false);
+  const [expanded, setExpanded] = useState(true);
 
   const refresh = () => setBackups(readAutomaticBackups(account));
 
@@ -70,10 +72,21 @@ export function BackupPanel({ account, state, onRestore }: Props) {
           title="النسخ الاحتياطي والاستعادة"
           subtitle="نزّل نسخة من بيانات الحساب أو ارجع لنسخة سابقة عند الحاجة"
           icon={<HardDrive className="size-4.5" strokeWidth={2.1} />}
+          action={(
+            <button
+              type="button"
+              onClick={() => setExpanded((open) => !open)}
+              aria-expanded={expanded}
+              aria-label={expanded ? 'طي النسخ الاحتياطي والاستعادة' : 'فتح النسخ الاحتياطي والاستعادة'}
+              className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-700"
+            >
+              <ChevronDown className={cn('size-4 transition', expanded && 'rotate-180')} />
+            </button>
+          )}
         />
       </div>
 
-      <div className="space-y-3 p-4">
+      {expanded && <div className="space-y-3 p-4">
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -149,7 +162,7 @@ export function BackupPanel({ account, state, onRestore }: Props) {
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

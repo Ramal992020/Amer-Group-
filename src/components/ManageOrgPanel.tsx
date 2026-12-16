@@ -259,6 +259,7 @@ function TransferEditor({
 export function AddMemberPanel({ heads, managers, sales, onAddHead, onAddManager, onAddSales }: AddProps) {
   const toast = useToast();
   const [mode, setMode] = useState<Kind>('sales');
+  const [expanded, setExpanded] = useState(true);
 
   const [headName, setHeadName] = useState('');
   const [headAr, setHeadAr] = useState('');
@@ -316,7 +317,20 @@ export function AddMemberPanel({ heads, managers, sales, onAddHead, onAddManager
           title="إضافة عضو جديد"
           subtitle="أدخل رقم الموبايل؛ الشيفت الافتراضي 10:00 ويمكن تعديله من بيانات العضو"
           icon={<Plus className="size-4.5" strokeWidth={2.4} />}
+          action={(
+            <button
+              type="button"
+              onClick={() => setExpanded((open) => !open)}
+              aria-expanded={expanded}
+              aria-label={expanded ? 'طي إضافة عضو جديد' : 'فتح إضافة عضو جديد'}
+              className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-700"
+            >
+              <ChevronDown className={cn('size-4 transition', expanded && 'rotate-180')} />
+            </button>
+          )}
         />
+        {expanded && (
+          <>
         <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-ink-100 p-1.5">
           {tabs.map((t) => (
             <button
@@ -335,9 +349,12 @@ export function AddMemberPanel({ heads, managers, sales, onAddHead, onAddManager
             </button>
           ))}
         </div>
+          </>
+        )}
       </div>
 
-      <div className="p-4">
+      {expanded && (
+        <div className="p-4">
         {mode === 'sales' && (
           <form onSubmit={handleAddSales} className="space-y-3">
             <div>
@@ -441,9 +458,9 @@ export function AddMemberPanel({ heads, managers, sales, onAddHead, onAddManager
             </button>
           </form>
         )}
-      </div>
+        </div>
+      )}
     </section>
-
   );
 }
 
@@ -469,6 +486,8 @@ export function ManageOrgPanel({
   const [transferDraft, setTransferDraft] = useState<TransferDraft | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'disabled'>('active');
   const [query, setQuery] = useState('');
+  const [rosterExpanded, setRosterExpanded] = useState(true);
+  const [collapsedHeads, setCollapsedHeads] = useState<Set<string>>(() => new Set());
 
   const isHiddenByDefault = (person: SalesPerson): boolean =>
     !isPersonDisabled(person, managers, heads) &&
@@ -482,7 +501,23 @@ export function ManageOrgPanel({
 
   const startEdit = (kind: Kind, id: string, name: string, ar = '', phone = '', shiftTime = '10:00') => {
     setTransferDraft(null);
+    if (kind === 'head') {
+      setCollapsedHeads((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
     setDraft({ kind, id, name, ar, phone, shiftTime });
+  };
+
+  const toggleHead = (id: string) => {
+    setCollapsedHeads((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const startTransfer = (person: SalesPerson) => {
@@ -545,7 +580,25 @@ export function ManageOrgPanel({
 
   return (
     <section className="surface anim-fade-up p-4 sm:p-5">
-      <SectionTitle title="الهيكل الحالي" subtitle={subtitle} icon={<Network className="size-4.5" strokeWidth={2.1} />} />
+      <SectionTitle
+        title="الهيكل الحالي"
+        subtitle={subtitle}
+        icon={<Network className="size-4.5" strokeWidth={2.1} />}
+        action={(
+          <button
+            type="button"
+            onClick={() => setRosterExpanded((expanded) => !expanded)}
+            aria-expanded={rosterExpanded}
+            aria-label={rosterExpanded ? 'طي الهيكل الحالي' : 'فتح الهيكل الحالي'}
+            className="btn btn-neutral shrink-0 px-2.5 py-2 text-[11px]"
+          >
+            <ChevronDown className={cn('size-4 transition', rosterExpanded && 'rotate-180')} />
+            {rosterExpanded ? 'طي' : 'فتح'}
+          </button>
+        )}
+      />
+      {rosterExpanded && (
+        <>
       <button type="button" className="btn btn-secondary mb-4" onClick={() => {
         try {
           XLSX.writeFile(createActiveRosterWorkbook(heads, managers, sales), 'active_managers_sales.xlsx');
@@ -575,6 +628,7 @@ export function ManageOrgPanel({
       <div className="space-y-6">
         {heads.map(h => {
           const headDisabled = isHeadDisabled(h);
+          const headOpen = (draft?.kind === 'head' && draft.id === h.id) || !collapsedHeads.has(h.id);
           const headMatches = matchesText(h.name, h.ar);
           const teams = managers.filter(m => m.headId === h.id).map(m => {
             const teamDisabled = isTeamDisabled(m, sales, heads);
@@ -590,9 +644,23 @@ export function ManageOrgPanel({
             <div key={h.id} className="space-y-3">
               {draft?.kind === 'head' && draft.id === h.id ? editor('تعديل اسم الـ Head', true) : (
                 <div className="flex items-center gap-2 border-b border-ink-100 pb-2">
-                  <Crown className="size-4 text-ink-400" />
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-extrabold">{h.name} <span className="text-xs text-ink-400">Head</span></p>{h.ar && h.ar !== h.name && <p className="text-xs text-ink-400">{h.ar}</p>}</div>
-                  {headDisabled && <span className="rounded-lg bg-ink-100 px-2 py-1 text-[10px] font-bold text-ink-500">معطّل</span>}
+                  <button
+                    type="button"
+                    onClick={() => toggleHead(h.id)}
+                    aria-expanded={headOpen}
+                    aria-label={`${headOpen ? 'طي' : 'فتح'} ${h.name}`}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-right"
+                  >
+                    <Crown className="size-4 shrink-0 text-ink-400" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-extrabold">
+                        {h.name} <span className="text-xs text-ink-400">Head</span>
+                      </span>
+                      {h.ar && h.ar !== h.name && <span className="block truncate text-xs text-ink-400">{h.ar}</span>}
+                    </span>
+                    {headDisabled && <span className="shrink-0 rounded-lg bg-ink-100 px-2 py-1 text-[10px] font-bold text-ink-500">معطّل</span>}
+                    <ChevronDown className={cn('size-4 shrink-0 text-ink-400 transition', headOpen && 'rotate-180')} />
+                  </button>
                   <details className="relative shrink-0">
                     <summary aria-label={`خيارات ${h.name}`} className="grid size-9 cursor-pointer list-none place-items-center rounded-lg text-ink-500 hover:bg-ink-100"><MoreHorizontal className="size-5" /></summary>
                     <div className="absolute left-0 z-20 w-44 rounded-xl border border-ink-100 bg-white p-1 shadow-lg">
@@ -603,8 +671,9 @@ export function ManageOrgPanel({
                   </details>
                 </div>
               )}
-              <div className="space-y-3">
-                {teams.map(({ m, teamDisabled, members }) => (
+              {headOpen && (
+                <div className="space-y-3">
+                  {teams.map(({ m, teamDisabled, members }) => (
                   <details key={`${m.id}-${term ? 'search' : 'normal'}`} open={term ? true : undefined} className="group rounded-2xl border border-ink-200 bg-white shadow-sm">
                     <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl p-3.5 hover:bg-ink-50" aria-label={`فتح أو إغلاق تيم ${m.name}`}>
                       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink-100 text-ink-500"><Users className="size-5" /></span>
@@ -679,11 +748,14 @@ export function ManageOrgPanel({
                     </div>
                   </details>
                 ))}
-              </div>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
+        </>
+      )}
     </section>
   );
 }

@@ -21,6 +21,7 @@ import {
   Bell,
   BellRing,
   CalendarClock,
+  ChevronDown,
   Check,
   Clock,
   Mic,
@@ -423,6 +424,7 @@ export function ReminderBell({ className }: { className?: string }) {
 
 export function ReminderSettingsCard({ className }: { className?: string }) {
   const { settings, openSettings, next, now } = useReminderCenter();
+  const [expanded, setExpanded] = useState(true);
   const gap = next ? describeGap(Math.max(1, Math.round((next.at.getTime() - now) / 60000))) : '';
 
   return (
@@ -442,29 +444,46 @@ export function ReminderSettingsCard({ className }: { className?: string }) {
               <span className="badge badge-gray">متوقفة</span>
             )}
           </div>
-          <p className="mt-1 text-[12px] font-semibold leading-relaxed text-ink-500">
-            تذكير بصوت الساعة <b className="text-ink-900">{clockLabel(11, 55)}</b> لميل شيت الحضور،
-            والساعة <b className="text-ink-900">{clockLabel(18, 55)}</b> لميل الـ Walk in اليومي.
-          </p>
-          {settings.enabled && next ? (
-            <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[11px] font-bold text-ink-500">
-              <Clock className="size-3.5 text-brand-600" />
-              التذكير القادم: {reminderClock(next.def)} — {next.def.label} · {gap}
-            </p>
-          ) : (
-            <p className="mt-2 text-[11px] font-bold text-ink-400">
-              فعّل التذكيرات عشان يوصلك تنبيه في الميعاد.
-            </p>
+          {expanded && (
+            <>
+              <p className="mt-1 text-[12px] font-semibold leading-relaxed text-ink-500">
+                تذكير بصوت الساعة <b className="text-ink-900">{clockLabel(11, 55)}</b> لميل شيت الحضور،
+                والساعة <b className="text-ink-900">{clockLabel(18, 55)}</b> لميل الـ Walk in اليومي.
+              </p>
+              {settings.enabled && next ? (
+                <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-ink-50 px-2.5 py-1 text-[11px] font-bold text-ink-500">
+                  <Clock className="size-3.5 text-brand-600" />
+                  التذكير القادم: {reminderClock(next.def)} — {next.def.label} · {gap}
+                </p>
+              ) : (
+                <p className="mt-2 text-[11px] font-bold text-ink-400">
+                  فعّل التذكيرات عشان يوصلك تنبيه في الميعاد.
+                </p>
+              )}
+            </>
           )}
         </div>
-        <button
-          type="button"
-          onClick={openSettings}
-          className="btn btn-secondary w-full text-[12px] sm:w-auto"
-        >
-          <CalendarClock className="size-4" />
-          إعداد التذكيرات
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {expanded && (
+            <button
+              type="button"
+              onClick={openSettings}
+              className="btn btn-secondary text-[12px]"
+            >
+              <CalendarClock className="size-4" />
+              إعداد التذكيرات
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded((open) => !open)}
+            aria-expanded={expanded}
+            aria-label={expanded ? 'طي تذكيرات الميل' : 'فتح تذكيرات الميل'}
+            className="grid size-9 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-700"
+          >
+            <ChevronDown className={cn('size-4 transition', expanded && 'rotate-180')} />
+          </button>
+        </div>
       </div>
     </section>
   );
