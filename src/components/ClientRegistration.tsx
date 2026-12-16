@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Download, MessageCircle, Plus, Trash2, Undo2, UserPlus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Cloud, CloudOff, Download, Loader2, MessageCircle, Plus, Trash2, Undo2, UserPlus } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
 import { formatTime } from '../lib/walkin';
 import {
@@ -8,7 +8,6 @@ import {
   DEFAULT_FRONT_DESK_REASON,
   isSalesInterviewReason,
   isWalkInReason,
-  migrateFrontDeskClients,
   REASON_OPTIONS,
   RECEPTION_STAFF,
   requiresUnitNumber,
@@ -17,6 +16,22 @@ import type { FrontDeskBranch, FrontDeskClient } from '../lib/frontDesk';
 import { SectionTitle } from './ui';
 import { SearchableNameSelect } from './SearchableNameSelect';
 import { readDailyWalkins, saveDailyWalkins } from '../lib/dailyWalkin';
+import { getSyncConfig, pullRemote, pushRemote, subscribeRemote, supportsAccountScopedRows, syncNow } from '../lib/sync';
+import { nextLocalRevision } from '../lib/syncRevision';
+import {
+  clearFrontDeskSnapshot,
+  frontDeskClientsFromSnapshot,
+  frontDeskSnapshotKey,
+  frontDeskSyncAccount,
+  loadFrontDeskSyncState,
+  markFrontDeskSyncInitialized,
+  mergeFrontDeskSnapshots,
+  normalizeFrontDeskSyncSnapshot,
+  persistFrontDeskSyncState,
+  putFrontDeskClient,
+  removeFrontDeskClient,
+} from '../lib/frontDeskSync';
+import type { FrontDeskSyncSnapshot } from '../lib/frontDeskSync';
 
 /** Shared bridge: when a WALK IN client is registered, their name + mobile are
  * published so the Porsaid report form can auto-fill CLIENT NAME & MOBILE. */
@@ -53,24 +68,10 @@ export const clearWalkInPrefill = (account: string) => {
   }
 };
 
-const storageKey = (account: string) => `amer-front-desk-clients-${account.toLowerCase()}`;
+type ClientSyncStatus = 'connecting' | 'syncing' | 'synced' | 'offline' | 'unsupported';
 
-const loadClients = (account: string): FrontDeskClient[] => {
-  try {
-    const raw = localStorage.getItem(storageKey(account));
-    return migrateFrontDeskClients(raw ? JSON.parse(raw) : [], account);
-  } catch {
-    return [];
-  }
-};
-
-const persistClients = (account: string, list: FrontDeskClient[]) => {
-  try {
-    localStorage.setItem(storageKey(account), JSON.stringify(list));
-  } catch {
-    /* storage full */
-  }
-};
+const FRONT_DESK_POLL_VISIBLE_MS = 15000;
+const FRONT_DESK_POLL_HIDDEN_MS = 60000;
 
 /** Normalize a local mobile number to the international WhatsApp format (Egypt +20). */
 const waNumber = (mobile: string) => {
@@ -114,14 +115,213 @@ const initialForm = (account: string) => ({
   branch: branchForAccount(account),
 });
 
-export function ClientRegistration({ account, salesNames }: { account: string; salesNames: string[] }) {
-  const [clients, setClients] = useState<FrontDeskClient[]>(() => loadClients(account));
+export function ClientRegistration({
+  account,
+  salesNames,
+  syncGeneration = 0,
+}: {
+  account: string;
+  salesNames: string[];
+  /** Reconnect the client-list subscription when the app reconnects to Supabase. */
+  syncGeneration?: number;
+}) {
+  const [initialSyncState] = useState(() => loadFrontDeskSyncState(account));
+  const [syncSnapshot, setSyncSnapshot] = useState<FrontDeskSyncSnapshot>(initialSyncState.snapshot);
+  const syncSnapshotRef = useRef(syncSnapshot);
+  const initializedRef = useRef(initialSyncState.initialized);
+  const remoteRevisionRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const rerunRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const localChangeSeqRef = useRef(0);
+  const syncTimerRef = useRef<number | null>(null);
+  const syncRef = useRef<() => Promise<void>>(async () => {});
+  const scheduleSyncRef = useRef<(delay?: number) => void>(() => {});
+  const [clientSyncStatus, setClientSyncStatus] = useState<ClientSyncStatus>('connecting');
+  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+  const remoteAccount = frontDeskSyncAccount(account);
+  const clients = useMemo(() => frontDeskClientsFromSnapshot(syncSnapshot), [syncSnapshot]);
   const [form, setForm] = useState(() => initialForm(account));
   const [salesNameQuery, setSalesNameQuery] = useState('');
   const [error, setError] = useState('');
   const [justSaved, setJustSaved] = useState<number | null>(null);
   const [lastWasWalkIn, setLastWasWalkIn] = useState(false);
   const [lastWalkInBranch, setLastWalkInBranch] = useState<FrontDeskBranch>(() => branchForAccount(account));
+
+  scheduleSyncRef.current = (delay = 350) => {
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void syncRef.current();
+    }, delay);
+  };
+
+  const applySnapshot = (next: FrontDeskSyncSnapshot) => {
+    syncSnapshotRef.current = next;
+    setSyncSnapshot(next);
+    persistFrontDeskSyncState(account, next);
+  };
+
+  const commitSnapshot = (next: FrontDeskSyncSnapshot) => {
+    applySnapshot(next);
+    localChangeSeqRef.current += 1;
+    dirtyRef.current = true;
+    setClientSyncStatus('syncing');
+    if (inFlightRef.current) rerunRef.current = true;
+    else scheduleSyncRef.current();
+  };
+
+  const nextClientRevision = (id?: string) => {
+    const snapshot = syncSnapshotRef.current;
+    const recordRevision = id
+      ? snapshot.records[id]?.revision ?? 0
+      : Math.max(0, ...Object.values(snapshot.records).map((record) => record.revision));
+    return nextLocalRevision(
+      Math.max(remoteRevisionRef.current, snapshot.clearRevision, recordRevision),
+      syncNow(),
+    );
+  };
+
+  const syncClients = useCallback(async (): Promise<void> => {
+    if (inFlightRef.current) {
+      rerunRef.current = true;
+      return;
+    }
+    const config = getSyncConfig(account);
+    if (!supportsAccountScopedRows(config)) {
+      setClientSyncStatus('unsupported');
+      return;
+    }
+
+    inFlightRef.current = true;
+    setClientSyncStatus('syncing');
+    try {
+      // Each row is independently mergeable, so even overlapping registrations
+      // survive a revision race instead of one device replacing the other's list.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const remote = await pullRemote(remoteAccount, undefined, config);
+        const localSnapshot = syncSnapshotRef.current;
+        const changeSeq = localChangeSeqRef.current;
+
+        if (!remote) {
+          // No row exists yet (or the read failed). An unsuccessful guarded
+          // write is retried by the next poll / foreground event.
+          const stamp = nextLocalRevision(remoteRevisionRef.current, syncNow());
+          const result = await pushRemote(remoteAccount, localSnapshot, stamp, config);
+          if (result === 'stale') continue;
+          if (result === 'failed') {
+            setClientSyncStatus('offline');
+            return;
+          }
+          remoteRevisionRef.current = stamp;
+          persistFrontDeskSyncState(account, localSnapshot);
+          if (!initializedRef.current) {
+            markFrontDeskSyncInitialized(account);
+            initializedRef.current = true;
+          }
+          if (changeSeq === localChangeSeqRef.current) {
+            dirtyRef.current = false;
+            setClientSyncStatus('synced');
+          } else {
+            dirtyRef.current = true;
+            rerunRef.current = true;
+          }
+          return;
+        }
+
+        remoteRevisionRef.current = Math.max(remoteRevisionRef.current, remote.updatedAt);
+        const remoteSnapshot = normalizeFrontDeskSyncSnapshot(remote.payload, account);
+        const merged = mergeFrontDeskSnapshots(localSnapshot, remoteSnapshot);
+        const localKey = frontDeskSnapshotKey(localSnapshot);
+        const remoteKey = frontDeskSnapshotKey(remoteSnapshot);
+        const mergedKey = frontDeskSnapshotKey(merged);
+
+        if (mergedKey !== localKey || !initializedRef.current) applySnapshot(merged);
+        if (mergedKey === remoteKey) {
+          if (!initializedRef.current) {
+            markFrontDeskSyncInitialized(account);
+            initializedRef.current = true;
+          }
+          dirtyRef.current = false;
+          setClientSyncStatus('synced');
+          return;
+        }
+
+        const mergeSeq = localChangeSeqRef.current;
+        const stamp = nextLocalRevision(Math.max(remote.updatedAt, remoteRevisionRef.current), syncNow());
+        const result = await pushRemote(remoteAccount, merged, stamp, config);
+        if (result === 'stale') continue;
+        if (result === 'failed') {
+          dirtyRef.current = true;
+          setClientSyncStatus('offline');
+          return;
+        }
+
+        remoteRevisionRef.current = stamp;
+        persistFrontDeskSyncState(account, merged);
+        if (!initializedRef.current) {
+          markFrontDeskSyncInitialized(account);
+          initializedRef.current = true;
+        }
+        if (mergeSeq === localChangeSeqRef.current) {
+          dirtyRef.current = false;
+          setClientSyncStatus('synced');
+        } else {
+          dirtyRef.current = true;
+          rerunRef.current = true;
+        }
+        return;
+      }
+      rerunRef.current = true;
+    } catch {
+      setClientSyncStatus('offline');
+    } finally {
+      inFlightRef.current = false;
+      if (rerunRef.current) {
+        rerunRef.current = false;
+        scheduleSyncRef.current(500);
+      }
+    }
+  }, [account, remoteAccount]);
+  syncRef.current = syncClients;
+
+  useEffect(() => {
+    const config = getSyncConfig(account);
+    if (!supportsAccountScopedRows(config)) {
+      setClientSyncStatus('unsupported');
+      return;
+    }
+    const pullLatest = () => void syncRef.current();
+    const unsubscribe = subscribeRemote(remoteAccount, pullLatest, config);
+    const onVisible = () => {
+      const visible = typeof document === 'undefined' || !document.hidden;
+      setPageVisible(visible);
+      if (visible) pullLatest();
+    };
+    const onOnline = () => pullLatest();
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisible);
+    pullLatest();
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    };
+  }, [account, remoteAccount, syncGeneration]);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => void syncRef.current(),
+      pageVisible ? FRONT_DESK_POLL_VISIBLE_MS : FRONT_DESK_POLL_HIDDEN_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [pageVisible]);
 
   const finalReason =
     form.reasonChoice === '__other__' ? form.reasonCustom.trim() : form.reasonChoice;
@@ -177,9 +377,7 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
         return;
       }
     }
-    const nextList = [...clients, client];
-    persistClients(account, nextList);
-    setClients(nextList);
+    commitSnapshot(putFrontDeskClient(syncSnapshotRef.current, client, nextClientRevision(client.id)));
     setJustSaved(queueNum);
     const walkIn = isWalkInReason(finalReason);
     setLastWasWalkIn(walkIn);
@@ -213,29 +411,34 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
   };
 
   const finishClient = (id: string) => {
-    const nextList = clients.map((c) =>
-      c.id === id ? { ...c, finishedAt: new Date().toISOString() } : c,
-    );
-    persistClients(account, nextList);
-    setClients(nextList);
+    const record = syncSnapshotRef.current.records[id];
+    if (!record?.client) return;
+    commitSnapshot(putFrontDeskClient(
+      syncSnapshotRef.current,
+      { ...record.client, finishedAt: new Date().toISOString() },
+      nextClientRevision(id),
+    ));
   };
 
   const restoreClient = (id: string) => {
-    const nextList = clients.map((c) => (c.id === id ? { ...c, finishedAt: null } : c));
-    persistClients(account, nextList);
-    setClients(nextList);
+    const record = syncSnapshotRef.current.records[id];
+    if (!record?.client) return;
+    commitSnapshot(putFrontDeskClient(
+      syncSnapshotRef.current,
+      { ...record.client, finishedAt: null },
+      nextClientRevision(id),
+    ));
   };
 
   const removeClient = (id: string) => {
-    const nextList = clients.filter((c) => c.id !== id);
-    persistClients(account, nextList);
-    setClients(nextList);
+    if (!syncSnapshotRef.current.records[id]?.client) return;
+    commitSnapshot(removeFrontDeskClient(syncSnapshotRef.current, id, nextClientRevision(id)));
   };
 
   const clearAll = () => {
     if (!window.confirm('مسح قائمة عملاء اليوم بالكامل؟')) return;
-    persistClients(account, []);
-    setClients([]);
+    if (clients.length === 0) return;
+    commitSnapshot(clearFrontDeskSnapshot(syncSnapshotRef.current, nextClientRevision()));
     setJustSaved(null);
   };
 
@@ -267,6 +470,32 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
           </button>
         }
       />
+      <p
+        role="status"
+        aria-live="polite"
+        className={`mb-3 flex items-center gap-1.5 text-[11px] font-semibold ${
+          clientSyncStatus === 'synced'
+            ? 'text-emerald-700'
+            : clientSyncStatus === 'offline' || clientSyncStatus === 'unsupported'
+              ? 'text-amber-700'
+              : 'text-ink-400'
+        }`}
+      >
+        {clientSyncStatus === 'synced' ? (
+          <Cloud className="size-3.5" />
+        ) : clientSyncStatus === 'offline' || clientSyncStatus === 'unsupported' ? (
+          <CloudOff className="size-3.5" />
+        ) : (
+          <Loader2 className="size-3.5 animate-spin" />
+        )}
+        {clientSyncStatus === 'synced'
+          ? 'قائمة العملاء متزامنة بين الأجهزة'
+          : clientSyncStatus === 'offline'
+            ? 'تعذر الاتصال بالسحابة — الحفظ محلي والمحاولة ستتكرر تلقائياً'
+            : clientSyncStatus === 'unsupported'
+              ? 'إعداد المزامنة الحالي لا يدعم مزامنة قائمة العملاء'
+              : 'جارٍ مزامنة قائمة العملاء بين الأجهزة…'}
+      </p>
 
       <form onSubmit={submit} className="min-w-0 space-y-3">
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
