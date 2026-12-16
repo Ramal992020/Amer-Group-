@@ -2,21 +2,19 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Download, MessageCircle, Plus, Trash2, Undo2, UserPlus } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
 import { formatTime } from '../lib/walkin';
+import {
+  branchForAccount,
+  buildFrontDeskWorkbook,
+  DEFAULT_FRONT_DESK_REASON,
+  isWalkInReason,
+  migrateFrontDeskClients,
+  REASON_OPTIONS,
+  RECEPTION_STAFF,
+  requiresUnitNumber,
+} from '../lib/frontDesk';
+import type { FrontDeskBranch, FrontDeskClient } from '../lib/frontDesk';
 import { SectionTitle } from './ui';
 import { readDailyWalkins, saveDailyWalkins } from '../lib/dailyWalkin';
-
-export interface FrontDeskClient {
-  id: string;
-  name: string;
-  mobile: string;
-  unit: string;
-  reason: string;
-  staff: string;
-  createdAt: string;
-  finishedAt: string | null;
-}
-
-export const RECEPTION_STAFF = ['Amira', 'Aya', 'Khaled', 'Kassem', 'Ramal'];
 
 /** Shared bridge: when a WALK IN client is registered, their name + mobile are
  * published so the Porsaid report form can auto-fill CLIENT NAME & MOBILE. */
@@ -58,10 +56,7 @@ const storageKey = (account: string) => `amer-front-desk-clients-${account.toLow
 const loadClients = (account: string): FrontDeskClient[] => {
   try {
     const raw = localStorage.getItem(storageKey(account));
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    // Migrate older records saved before the finish feature existed.
-    return parsed.map((c) => ({ ...c, finishedAt: c.finishedAt ?? null }));
+    return migrateFrontDeskClients(raw ? JSON.parse(raw) : [], account);
   } catch {
     return [];
   }
@@ -99,110 +94,6 @@ export const WALK_IN_WA_MESSAGE =
   'تم تسجيل حضورك، وحضرتك حاليًا في انتظار دورك مع أحد مستشاري المبيعات لدينا.\n\n' +
   'نشكرك على انتظارك، ونسعد دائمًا بخدمتك 🤝';
 
-const normalizeReason = (r: string): string => r.trim().toUpperCase();
-
-/** The fixed reason options; selecting "سبب آخر" enables free text. */
-export const REASON_OPTIONS = [
-  { value: 'دفع اقساط', label: 'دفع اقساط' },
-  { value: 'الاستفسار عن عقود', label: 'الاستفسار عن عقود' },
-  { value: 'WALK IN', label: 'WALK IN' },
-  { value: '__other__', label: 'سبب آخر' },
-] as const;
-
-/** A reason of WALK IN does not require a unit number and gets its own WhatsApp message. */
-export const isWalkInReason = (reason: string): boolean =>
-  normalizeReason(reason) === 'WALK IN';
-
-const SHEET_HEADERS = [
-  '#',
-  'Client Name',
-  'Mobile',
-  'Date',
-  'Arrival time',
-  'Unit Number',
-  'Reason for visit',
-  'Front Desk Admin',
-  'Branch',
-];
-
-/** Local date in YYYY-MM-DD shape, matching the reference sheet (e.g. 2026-09-27). */
-const formatDateISO = (iso: string): string => {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const styleClientSheet = (ws: XLSX.WorkSheet, headers: string[], bodyRows: number) => {
-  const thin = { style: 'thin' as const, color: { rgb: 'FF000000' } };
-  const box = { top: thin, bottom: thin, left: thin, right: thin };
-  const range = ws['!ref']
-    ? XLSX.utils.decode_range(ws['!ref'])
-    : { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } };
-  for (let r = range.s.r; r <= range.e.r; r++) {
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const addr = XLSX.utils.encode_cell({ r, c });
-      const cell = (ws[addr] ?? (ws[addr] = { t: 's' as const, v: '' })) as Record<string, unknown>;
-      const header = r === 0;
-      // Mobile / Unit Number stay as text so leading zeros are preserved.
-      if (!header && (c === 2 || c === 5)) {
-        cell.t = 's';
-        cell.v = String(cell.v ?? '');
-      }
-      const styled = {
-        border: box,
-        font: header
-          ? { name: 'Arial', sz: 11, bold: true, color: { rgb: 'FFFFFFFF' } }
-          : { name: 'Arial', sz: 11, bold: false, color: { rgb: 'FF000000' } },
-        ...(header ? { fill: { patternType: 'solid', fgColor: { rgb: 'FFFF0000' } } } : {}),
-        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
-      } as Record<string, unknown>;
-      // Arrival time column renders in 12-hour format with AM/PM.
-      if (!header && c === 4) (styled as { numFmt?: string }).numFmt = 'h:mm AM/PM';
-      cell.s = styled;
-    }
-  }
-
-  ws['!cols'] = [
-    { wch: 6 },
-    { wch: 24 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 28 },
-    { wch: 18 },
-    { wch: 12 },
-  ];
-  ws['!rows'] = [{ hpt: 30 }, ...Array.from({ length: bodyRows }, () => ({ hpt: 22 }))];
-  ws['!freeze'] = { xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft', state: 'frozen' };
-  ws['!autofilter'] = { ref: `A1:${XLSX.utils.encode_cell({ r: bodyRows, c: headers.length - 1 })}` };
-};
-
-const exportWorkbook = (list: FrontDeskClient[], branch: string) => {
-  // Single sheet in registration order. Column # is a serial number by sheet
-  // row (1..N) — independent of the live queue position.
-  const body = list.map((c, i) => [
-    i + 1,
-    c.name,
-    c.mobile,
-    formatDateISO(c.createdAt),
-    formatTime(c.createdAt),
-    c.unit,
-    c.reason,
-    c.staff,
-    branch,
-  ]);
-  const ws = XLSX.utils.aoa_to_sheet([SHEET_HEADERS, ...body]);
-  styleClientSheet(ws, SHEET_HEADERS, body.length);
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Clients');
-  XLSX.writeFile(wb, `Amer-Group-FrontDesk-${new Date().toISOString().slice(0, 10)}.xlsx`);
-};
-
 const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <div>
     <label className="field-label">{label}</label>
@@ -210,23 +101,27 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
   </div>
 );
 
+const initialForm = (account: string) => ({
+  name: '',
+  mobile: '',
+  unit: '',
+  reasonChoice: DEFAULT_FRONT_DESK_REASON,
+  reasonCustom: '',
+  staff: RECEPTION_STAFF[0],
+  branch: branchForAccount(account),
+});
+
 export function ClientRegistration({ account }: { account: string }) {
   const [clients, setClients] = useState<FrontDeskClient[]>(() => loadClients(account));
-  const [form, setForm] = useState({
-    name: '',
-    mobile: '',
-    unit: '',
-    reasonChoice: '',
-    reasonCustom: '',
-    staff: RECEPTION_STAFF[0],
-  });
+  const [form, setForm] = useState(() => initialForm(account));
   const [error, setError] = useState('');
   const [justSaved, setJustSaved] = useState<number | null>(null);
   const [lastWasWalkIn, setLastWasWalkIn] = useState(false);
+  const [lastWalkInBranch, setLastWalkInBranch] = useState<FrontDeskBranch>(() => branchForAccount(account));
 
   const finalReason =
     form.reasonChoice === '__other__' ? form.reasonCustom.trim() : form.reasonChoice;
-  const isWalkIn = isWalkInReason(finalReason);
+  const unitRequired = requiresUnitNumber(finalReason);
 
   const active = clients.filter((c) => !c.finishedAt);
   const done = clients.filter((c) => !!c.finishedAt);
@@ -239,8 +134,6 @@ export function ClientRegistration({ account }: { account: string }) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    // Walk-in clients do not need a unit number.
-    const unitRequired = !isWalkIn;
     const missing: string[] = [];
     if (!form.name.trim()) missing.push('الاسم');
     if (!form.mobile.trim()) missing.push('رقم الموبايل');
@@ -258,15 +151,16 @@ export function ClientRegistration({ account }: { account: string }) {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: form.name.trim(),
       mobile: form.mobile.trim(),
-      unit: isWalkIn ? '' : form.unit.trim(),
+      unit: unitRequired ? form.unit.trim() : '',
       reason: finalReason,
       staff: form.staff,
       createdAt: new Date().toISOString(),
       finishedAt: null,
+      branch: form.branch,
     };
     if (isWalkInReason(finalReason)) {
       try {
-        saveDailyWalkins(account, [...readDailyWalkins(account), {
+        saveDailyWalkins(client.branch, [...readDailyWalkins(client.branch), {
           id: client.id, name: client.name, mobile: client.mobile, createdAt: client.createdAt, director: '',
         }]);
       } catch {
@@ -280,12 +174,13 @@ export function ClientRegistration({ account }: { account: string }) {
     setJustSaved(queueNum);
     const walkIn = isWalkInReason(finalReason);
     setLastWasWalkIn(walkIn);
+    setLastWalkInBranch(client.branch);
     if (walkIn) {
-      // Publish name + mobile + registration time so the Porsaid report
-      // auto-fills CLIENT NAME, MOBILE and Arrival time.
+      // Publish name + mobile + registration time in the selected branch so
+      // its Porsaid report can auto-fill CLIENT NAME, MOBILE and Arrival time.
       try {
         localStorage.setItem(
-          walkinPrefillKey(account),
+          walkinPrefillKey(client.branch),
           JSON.stringify({
             name: client.name,
             mobile: client.mobile,
@@ -299,11 +194,11 @@ export function ClientRegistration({ account }: { account: string }) {
       }
       window.dispatchEvent(
         new CustomEvent(WALKIN_PREFILL_EVENT, {
-          detail: { account, name: client.name, mobile: client.mobile, createdAt: client.createdAt },
+          detail: { account: client.branch, name: client.name, mobile: client.mobile, createdAt: client.createdAt },
         }),
       );
     }
-    setForm({ name: '', mobile: '', unit: '', reasonChoice: '', reasonCustom: '', staff: RECEPTION_STAFF[0] });
+    setForm(initialForm(account));
     setError('');
   };
 
@@ -339,7 +234,10 @@ export function ClientRegistration({ account }: { account: string }) {
       isWalkInReason(client.reason) ? WALK_IN_WA_MESSAGE : waMessage(queueNum),
     )}`;
 
-  const exportExcel = () => exportWorkbook(clients, account.toUpperCase());
+  const exportExcel = () => {
+    const workbook = buildFrontDeskWorkbook(clients);
+    XLSX.writeFile(workbook, `Amer-Group-FrontDesk-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
 
   return (
     <section className="surface anim-fade-up p-5" style={{ animationDelay: '0.08s' }}>
@@ -380,16 +278,17 @@ export function ClientRegistration({ account }: { account: string }) {
               placeholder="01xxxxxxxxx"
             />
           </Field>
-          <Field label={isWalkIn ? 'رقم الوحدة (اختياري)' : 'رقم الوحدة *'}>
-            <input
-              dir="ltr"
-              className="field text-left"
-              value={isWalkIn ? '' : form.unit}
-              onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
-              placeholder={isWalkIn ? 'غير مطلوب للعملاء الـ Walk in' : '101'}
-              disabled={isWalkIn}
-            />
-          </Field>
+          {unitRequired && (
+            <Field label="رقم الوحدة *">
+              <input
+                dir="ltr"
+                className="field text-left"
+                value={form.unit}
+                onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
+                placeholder="101"
+              />
+            </Field>
+          )}
           <Field label="سبب المجيء *">
             <select
               className="field"
@@ -430,6 +329,23 @@ export function ClientRegistration({ account }: { account: string }) {
             ))}
           </select>
         </Field>
+        <Field label="الفرع *">
+          <div role="group" aria-label="اختيار فرع العميل" className="grid grid-cols-2 gap-1.5 rounded-xl bg-ink-100 p-1">
+            {(['SITE', 'RESTA'] as const).map((branch) => (
+              <button
+                key={branch}
+                type="button"
+                aria-pressed={form.branch === branch}
+                onClick={() => setForm((f) => ({ ...f, branch }))}
+                className={`rounded-lg py-2.5 text-sm font-black transition ${
+                  form.branch === branch ? 'bg-brand-600 text-white' : 'text-ink-500 hover:bg-white'
+                }`}
+              >
+                {branch}
+              </button>
+            ))}
+          </div>
+        </Field>
 
         {error && (
           <p className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-[12px] font-bold text-brand-700">
@@ -439,7 +355,10 @@ export function ClientRegistration({ account }: { account: string }) {
         {justSaved !== null && (
           <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] font-bold text-emerald-700">
             تم تسجيل العميل بنجاح — رسالة الواتساب جاهزة.
-            {lastWasWalkIn && ' وتم ملء الاسم والموبايل ووقت الوصول تلقائياً في تقرير Porsaid.'}
+            {lastWasWalkIn && lastWalkInBranch === branchForAccount(account) &&
+              ' وتم ملء الاسم والموبايل ووقت الوصول تلقائياً في تقرير Porsaid.'}
+            {lastWasWalkIn && lastWalkInBranch !== branchForAccount(account) &&
+              ` وتم حفظه في شيت WALK IN لفرع ${lastWalkInBranch}؛ افتح الفرع نفسه لإكمال تقرير Porsaid.`}
           </p>
         )}
 
@@ -513,7 +432,7 @@ export function ClientRegistration({ account }: { account: string }) {
                               {!walkIn && c.unit ? ` · Unit ${c.unit}` : ''}
                             </p>
                             <p className="truncate text-[11px] text-ink-400">
-                              {c.reason} · {c.staff} · {formatTime(c.createdAt)}
+                              {c.reason} · {c.branch} · {c.staff} · {formatTime(c.createdAt)}
                             </p>
                           </div>
                         </div>
