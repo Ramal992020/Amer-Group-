@@ -2490,7 +2490,7 @@ function WalkInApp({
                     </div>
                   </section>
 
-                  <ClientRegistration account={account} salesNames={frontDeskSalesNames} />
+                  <ClientRegistration account={account} salesNames={frontDeskSalesNames} syncGeneration={realtimeGen} />
                 </div>
 
                 {/* recent + status */}

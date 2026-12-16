@@ -184,6 +184,13 @@ const restUrl = (cfg: SyncConfig): string => `${cfg.url}/rest/v1/${cfg.table || 
 const isStandard = (cfg: SyncConfig): boolean =>
   !cfg.table || (cfg.table === STANDARD_TABLE && !cfg.payloadCol);
 
+/**
+ * Whether it is safe to create additional rows keyed by `account`.
+ * Client registrations use their own row to avoid touching the attendance
+ * snapshot; legacy single-row/custom tables must not be overwritten by it.
+ */
+export const supportsAccountScopedRows = (cfg: SyncConfig): boolean => isStandard(cfg);
+
 /** Inspect a foreign table row and adopt its column names. */
 function inspectRow(row: Record<string, unknown>): Partial<SyncConfig> | null {
   const keys = Object.keys(row);
@@ -540,7 +547,8 @@ export function subscribeRemote(
 
 export const SQL_SETUP = `-- ══════ (1) جدول مزامنة الـ Walk-In — شغّل هذا دائماً ══════
 -- نفس الجدول بيحمل صفوف الفروع (SITE / RESTA) + صف الهيكل المشترك بينهم
--- (account = 'ORG')، فمفيش أي تعديل مطلوب على الجدول ده.
+-- (account = 'ORG') + قوائم تسجيل العملاء (FRONTDESK_SITE / FRONTDESK_RESTA)،
+-- فمفيش أي تعديل مطلوب على الجدول ده.
 create table if not exists walkin_state (
   account text primary key,
   payload jsonb not null,
