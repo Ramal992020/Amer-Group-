@@ -7,6 +7,7 @@ export interface FrontDeskClient {
   id: string;
   name: string;
   mobile: string;
+  salesName: string;
   unit: string;
   reason: string;
   staff: string;
@@ -15,7 +16,7 @@ export interface FrontDeskClient {
   branch: FrontDeskBranch;
 }
 
-export const RECEPTION_STAFF = ['Amira', 'Aya', 'Khaled', 'Kassem', 'Ramal'];
+export const RECEPTION_STAFF = ['Ramal', 'Amira', 'Aya', 'Kassem'];
 export const DEFAULT_FRONT_DESK_REASON = 'مقابلة مع موظف مبيعات';
 
 /** The fixed reason options; selecting "سبب آخر" enables free text. */
@@ -44,6 +45,9 @@ const normalizeReason = (reason: string): string =>
 
 export const isWalkInReason = (reason: string): boolean =>
   normalizeReason(reason) === 'WALK IN';
+
+export const isSalesInterviewReason = (reason: string): boolean =>
+  normalizeReason(reason) === normalizeReason(DEFAULT_FRONT_DESK_REASON);
 
 /** Unit numbers are relevant only for contract enquiries and installment payments. */
 export const requiresUnitNumber = (reason: string): boolean => {
@@ -74,6 +78,7 @@ export const migrateFrontDeskClients = (value: unknown, account: string): FrontD
       id: typeof client.id === 'string' ? client.id : '',
       name: typeof client.name === 'string' ? client.name : '',
       mobile: typeof client.mobile === 'string' ? client.mobile : '',
+      salesName: typeof client.salesName === 'string' ? client.salesName : '',
       unit: typeof client.unit === 'string' ? client.unit : '',
       reason: typeof client.reason === 'string' ? client.reason : '',
       staff: typeof client.staff === 'string' ? client.staff : '',
@@ -92,13 +97,15 @@ const formatDateISO = (iso: string): string => {
   return `${year}-${month}-${day}`;
 };
 
-/** Build the front-desk export. Unit Number is present only when a contract-enquiry row needs it. */
+/** Build the front-desk export with conditional Sales Name and Unit Number columns. */
 export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBook => {
+  const includeSalesName = clients.some((client) => isSalesInterviewReason(client.reason));
   const includeUnitNumber = clients.some((client) => isContractInquiryReason(client.reason));
   const headers = [
     '#',
     'Client Name',
     'Mobile',
+    ...(includeSalesName ? ['Sales Name'] : []),
     'Date',
     'Arrival time',
     ...(includeUnitNumber ? ['Unit Number'] : []),
@@ -110,6 +117,7 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
     index + 1,
     client.name,
     client.mobile,
+    ...(includeSalesName ? [isSalesInterviewReason(client.reason) ? client.salesName : ''] : []),
     formatDateISO(client.createdAt),
     formatTime(client.createdAt),
     ...(includeUnitNumber ? [isContractInquiryReason(client.reason) ? client.unit : ''] : []),
@@ -121,6 +129,8 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
   const worksheet = XLSX.utils.aoa_to_sheet([headers, ...body]);
   const thin = { style: 'thin' as const, color: { rgb: 'FF000000' } };
   const box = { top: thin, bottom: thin, left: thin, right: thin };
+  const arrivalTimeColumnIndex = headers.indexOf('Arrival time');
+  const unitColumnIndex = headers.indexOf('Unit Number');
   const range = worksheet['!ref']
     ? XLSX.utils.decode_range(worksheet['!ref'])
     : { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } };
@@ -130,7 +140,7 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
       const address = XLSX.utils.encode_cell({ r: row, c: column });
       const cell = (worksheet[address] ?? (worksheet[address] = { t: 's' as const, v: '' })) as Record<string, unknown>;
       const isHeader = row === 0;
-      const unitColumn = includeUnitNumber && column === 5;
+      const unitColumn = unitColumnIndex >= 0 && column === unitColumnIndex;
       if (!isHeader && (column === 2 || unitColumn)) {
         cell.t = 's';
         cell.v = String(cell.v ?? '');
@@ -143,7 +153,7 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
         ...(isHeader ? { fill: { patternType: 'solid', fgColor: { rgb: 'FFFF0000' } } } : {}),
         alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
       } as Record<string, unknown>;
-      if (!isHeader && column === 4) (style as { numFmt?: string }).numFmt = 'h:mm AM/PM';
+      if (!isHeader && column === arrivalTimeColumnIndex) (style as { numFmt?: string }).numFmt = 'h:mm AM/PM';
       cell.s = style;
     }
   }
@@ -152,6 +162,7 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
     { wch: 6 },
     { wch: 24 },
     { wch: 16 },
+    ...(includeSalesName ? [{ wch: 24 }] : []),
     { wch: 14 },
     { wch: 14 },
     ...(includeUnitNumber ? [{ wch: 14 }] : []),

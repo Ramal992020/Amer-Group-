@@ -1177,6 +1177,13 @@ function WalkInApp({
   const activeHeads = activeRoster.heads;
   const activeManagers = activeRoster.managers;
   const activeSales = activeRoster.sales;
+  const frontDeskSalesNames = useMemo(
+    () =>
+      [...new Set([...activeSales.map((person) => person.name), ...activeManagers.map((manager) => manager.name)]
+        .map((name) => name.trim())
+        .filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [activeManagers, activeSales],
+  );
 
   // ── Rotation ──
   const rotationOptions = useMemo(
@@ -2401,7 +2408,7 @@ function WalkInApp({
                     </div>
                   </section>
 
-                  <ClientRegistration account={account} />
+                  <ClientRegistration account={account} salesNames={frontDeskSalesNames} />
                 </div>
 
                 {/* recent + status */}

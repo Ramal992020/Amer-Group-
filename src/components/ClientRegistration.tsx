@@ -6,6 +6,7 @@ import {
   branchForAccount,
   buildFrontDeskWorkbook,
   DEFAULT_FRONT_DESK_REASON,
+  isSalesInterviewReason,
   isWalkInReason,
   migrateFrontDeskClients,
   REASON_OPTIONS,
@@ -104,6 +105,7 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 const initialForm = (account: string) => ({
   name: '',
   mobile: '',
+  salesName: '',
   unit: '',
   reasonChoice: DEFAULT_FRONT_DESK_REASON,
   reasonCustom: '',
@@ -111,7 +113,7 @@ const initialForm = (account: string) => ({
   branch: branchForAccount(account),
 });
 
-export function ClientRegistration({ account }: { account: string }) {
+export function ClientRegistration({ account, salesNames }: { account: string; salesNames: string[] }) {
   const [clients, setClients] = useState<FrontDeskClient[]>(() => loadClients(account));
   const [form, setForm] = useState(() => initialForm(account));
   const [error, setError] = useState('');
@@ -121,6 +123,7 @@ export function ClientRegistration({ account }: { account: string }) {
 
   const finalReason =
     form.reasonChoice === '__other__' ? form.reasonCustom.trim() : form.reasonChoice;
+  const salesInterview = isSalesInterviewReason(finalReason);
   const unitRequired = requiresUnitNumber(finalReason);
 
   const active = clients.filter((c) => !c.finishedAt);
@@ -138,6 +141,7 @@ export function ClientRegistration({ account }: { account: string }) {
     if (!form.name.trim()) missing.push('الاسم');
     if (!form.mobile.trim()) missing.push('رقم الموبايل');
     if (unitRequired && !form.unit.trim()) missing.push('رقم الوحدة');
+    if (salesInterview && !form.salesName) missing.push('اسم السيلز / المدير');
     if (!finalReason) missing.push('سبب المجيء');
     if (missing.length > 0) {
       setError(`أكمل الحقول المطلوبة: ${missing.join('، ')}`);
@@ -151,6 +155,7 @@ export function ClientRegistration({ account }: { account: string }) {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: form.name.trim(),
       mobile: form.mobile.trim(),
+      salesName: salesInterview ? form.salesName : '',
       unit: unitRequired ? form.unit.trim() : '',
       reason: finalReason,
       staff: form.staff,
@@ -305,6 +310,23 @@ export function ClientRegistration({ account }: { account: string }) {
               ))}
             </select>
           </Field>
+          {salesInterview && (
+            <Field label="اسم السيلز أو المدير *">
+              <select
+                className="field"
+                value={form.salesName}
+                required
+                onChange={(e) => setForm((f) => ({ ...f, salesName: e.target.value }))}
+              >
+                <option value="">اختر اسم السيلز أو المدير</option>
+                {salesNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           {form.reasonChoice === '__other__' && (
             <Field label="اكتب السبب *">
               <input
@@ -432,7 +454,8 @@ export function ClientRegistration({ account }: { account: string }) {
                               {!walkIn && c.unit ? ` · Unit ${c.unit}` : ''}
                             </p>
                             <p className="truncate text-[11px] text-ink-400">
-                              {c.reason} · {c.branch} · {c.staff} · {formatTime(c.createdAt)}
+                              {c.reason} · {c.branch} · {c.staff}
+                              {c.salesName ? ` · ${c.salesName}` : ''} · {formatTime(c.createdAt)}
                             </p>
                           </div>
                         </div>
