@@ -15,6 +15,7 @@ import {
 } from '../lib/frontDesk';
 import type { FrontDeskBranch, FrontDeskClient } from '../lib/frontDesk';
 import { SectionTitle } from './ui';
+import { SearchableNameSelect } from './SearchableNameSelect';
 import { readDailyWalkins, saveDailyWalkins } from '../lib/dailyWalkin';
 
 /** Shared bridge: when a WALK IN client is registered, their name + mobile are
@@ -95,9 +96,9 @@ export const WALK_IN_WA_MESSAGE =
   'تم تسجيل حضورك، وحضرتك حاليًا في انتظار دورك مع أحد مستشاري المبيعات لدينا.\n\n' +
   'نشكرك على انتظارك، ونسعد دائمًا بخدمتك 🤝';
 
-const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
+const Field = ({ label, children, htmlFor }: { label: string; children: React.ReactNode; htmlFor?: string }) => (
   <div>
-    <label className="field-label">{label}</label>
+    <label htmlFor={htmlFor} className="field-label">{label}</label>
     {children}
   </div>
 );
@@ -116,6 +117,7 @@ const initialForm = (account: string) => ({
 export function ClientRegistration({ account, salesNames }: { account: string; salesNames: string[] }) {
   const [clients, setClients] = useState<FrontDeskClient[]>(() => loadClients(account));
   const [form, setForm] = useState(() => initialForm(account));
+  const [salesNameQuery, setSalesNameQuery] = useState('');
   const [error, setError] = useState('');
   const [justSaved, setJustSaved] = useState<number | null>(null);
   const [lastWasWalkIn, setLastWasWalkIn] = useState(false);
@@ -141,7 +143,9 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
     if (!form.name.trim()) missing.push('الاسم');
     if (!form.mobile.trim()) missing.push('رقم الموبايل');
     if (unitRequired && !form.unit.trim()) missing.push('رقم الوحدة');
-    if (salesInterview && !form.salesName) missing.push('اسم السيلز / المدير');
+    if (salesInterview && !salesNames.includes(form.salesName)) {
+      missing.push(salesNameQuery.trim() ? 'اختيار اسم السيلز أو المدير من النتائج' : 'اسم السيلز / المدير');
+    }
     if (!finalReason) missing.push('سبب المجيء');
     if (missing.length > 0) {
       setError(`أكمل الحقول المطلوبة: ${missing.join('، ')}`);
@@ -204,6 +208,7 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
       );
     }
     setForm(initialForm(account));
+    setSalesNameQuery('');
     setError('');
   };
 
@@ -311,20 +316,23 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
             </select>
           </Field>
           {salesInterview && (
-            <Field label="اسم السيلز أو المدير *">
-              <select
-                className="field"
+            <Field label="اسم السيلز أو المدير *" htmlFor="front-desk-sales-name">
+              <SearchableNameSelect
+                id="front-desk-sales-name"
+                options={salesNames}
                 value={form.salesName}
-                required
-                onChange={(e) => setForm((f) => ({ ...f, salesName: e.target.value }))}
-              >
-                <option value="">اختر اسم السيلز أو المدير</option>
-                {salesNames.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                query={salesNameQuery}
+                onQueryChange={(query) => {
+                  setSalesNameQuery(query);
+                  setForm((current) => current.salesName ? { ...current, salesName: '' } : current);
+                  setError('');
+                }}
+                onSelect={(name) => {
+                  setSalesNameQuery(name);
+                  setForm((current) => ({ ...current, salesName: name }));
+                  setError('');
+                }}
+              />
             </Field>
           )}
           {form.reasonChoice === '__other__' && (
