@@ -97,6 +97,15 @@ const formatDateISO = (iso: string): string => {
   return `${year}-${month}-${day}`;
 };
 
+/** Name sales-interview-only exports as a daily sales meetings report. */
+export const frontDeskExportFilename = (clients: FrontDeskClient[], date = new Date()): string => {
+  const stamp = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const salesMeetingsOnly = clients.length > 0 && clients.every((client) => isSalesInterviewReason(client.reason));
+  return salesMeetingsOnly
+    ? `Daily Sales Meetings ${stamp}.xlsx`
+    : `Amer-Group-FrontDesk-${stamp}.xlsx`;
+};
+
 /** Build the front-desk export with conditional Sales Name and Unit Number columns. */
 export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBook => {
   const includeSalesName = clients.some((client) => isSalesInterviewReason(client.reason));

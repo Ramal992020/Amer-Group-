@@ -6,6 +6,7 @@ import {
   branchForAccount,
   buildFrontDeskWorkbook,
   DEFAULT_FRONT_DESK_REASON,
+  frontDeskExportFilename,
   isSalesInterviewReason,
   isWalkInReason,
   REASON_OPTIONS,
@@ -449,7 +450,7 @@ export function ClientRegistration({
 
   const exportExcel = () => {
     const workbook = buildFrontDeskWorkbook(clients);
-    XLSX.writeFile(workbook, `Amer-Group-FrontDesk-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(workbook, frontDeskExportFilename(clients));
   };
 
   return (

@@ -4,6 +4,7 @@ import {
   branchForAccount,
   buildFrontDeskWorkbook,
   DEFAULT_FRONT_DESK_REASON,
+  frontDeskExportFilename,
   isSalesInterviewReason,
   migrateFrontDeskClients,
   REASON_OPTIONS,
@@ -102,6 +103,25 @@ test('non-interview clients do not add Sales Name to the workbook', () => {
   const sheet = workbook.Sheets['Clients'] as Record<string, { v?: unknown }>;
 
   assert.equal(headerValues(sheet).includes('Sales Name'), false);
+});
+
+test('sales-interview-only exports use the Daily Sales Meetings name and date', () => {
+  const clients = [
+    makeClient({ id: 'interview-1' }),
+    makeClient({ id: 'interview-2', reason: ` ${DEFAULT_FRONT_DESK_REASON} ` }),
+  ];
+
+  assert.equal(frontDeskExportFilename(clients, new Date(2026, 11, 16, 12)), 'Daily Sales Meetings 2026-12-16.xlsx');
+});
+
+test('mixed or empty front-desk exports keep the general filename', () => {
+  const date = new Date(2026, 11, 16, 12);
+
+  assert.equal(
+    frontDeskExportFilename([makeClient(), makeClient({ id: 'payment-client', reason: 'دفع اقساط' })], date),
+    'Amer-Group-FrontDesk-2026-12-16.xlsx',
+  );
+  assert.equal(frontDeskExportFilename([], date), 'Amer-Group-FrontDesk-2026-12-16.xlsx');
 });
 
 test('installment-only clients do not add Unit Number to the workbook', () => {
