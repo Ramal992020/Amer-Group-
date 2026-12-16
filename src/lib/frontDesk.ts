@@ -92,7 +92,7 @@ const formatDateISO = (iso: string): string => {
   return `${year}-${month}-${day}`;
 };
 
-/** Build the front-desk export. Unit Number is present only when a row needs it. */
+/** Build the front-desk export. Unit Number is present only when a contract-enquiry row needs it. */
 export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBook => {
   const includeUnitNumber = clients.some((client) => isContractInquiryReason(client.reason));
   const headers = [
