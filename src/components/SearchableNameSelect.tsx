@@ -86,6 +86,7 @@ export function SearchableNameSelect({ id, options, value, query, onQueryChange,
           required
           dir="auto"
           className="field pl-10 pr-10 text-right"
+          style={{ fontSize: '16px' }}
           value={query}
           onFocus={() => {
             setOpen(true);
