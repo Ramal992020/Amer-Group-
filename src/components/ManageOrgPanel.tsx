@@ -488,6 +488,8 @@ export function ManageOrgPanel({
   const [query, setQuery] = useState('');
   const [rosterExpanded, setRosterExpanded] = useState(true);
   const [collapsedHeads, setCollapsedHeads] = useState<Set<string>>(() => new Set());
+  const [searchCollapsedHeads, setSearchCollapsedHeads] = useState<Set<string>>(() => new Set());
+  const term = query.trim().toLocaleLowerCase();
 
   const isHiddenByDefault = (person: SalesPerson): boolean =>
     !isPersonDisabled(person, managers, heads) &&
@@ -507,12 +509,18 @@ export function ManageOrgPanel({
         next.delete(id);
         return next;
       });
+      setSearchCollapsedHeads((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
     }
     setDraft({ kind, id, name, ar, phone, shiftTime });
   };
 
   const toggleHead = (id: string) => {
-    setCollapsedHeads((current) => {
+    const updateCollapsed = term ? setSearchCollapsedHeads : setCollapsedHeads;
+    updateCollapsed((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -568,7 +576,6 @@ export function ManageOrgPanel({
     const inactive = isPersonDisabled(person, managers, heads) || isHiddenByDefault(person);
     return filterMode === 'all' || (filterMode === 'disabled' ? inactive : !inactive);
   };
-  const term = query.trim().toLocaleLowerCase();
   const matchesText = (...values: (string | undefined)[]) => !term || values.some(v => v?.toLocaleLowerCase().includes(term));
   const editor = (label: string, withAr = false, withDetails = false, withPhone = false) => draft && (
     <NameEditor label={label} name={draft.name} ar={draft.ar} withAr={withAr} withDetails={withDetails} withPhone={withPhone}
@@ -623,12 +630,21 @@ export function ManageOrgPanel({
       </div>
       <label className="relative mb-5 block">
         <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-ink-400" />
-        <input value={query} onChange={e => setQuery(e.target.value)} aria-label="البحث في الهيكل" placeholder="البحث عن عضو أو فريق أو Head..." className="field pr-9" />
+        <input
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setSearchCollapsedHeads(new Set());
+          }}
+          aria-label="البحث في الهيكل"
+          placeholder="البحث عن عضو أو فريق أو Head..."
+          className="field pr-9"
+        />
       </label>
       <div className="space-y-6">
         {heads.map(h => {
           const headDisabled = isHeadDisabled(h);
-          const headOpen = (draft?.kind === 'head' && draft.id === h.id) || !collapsedHeads.has(h.id);
+          const headOpen = (draft?.kind === 'head' && draft.id === h.id) || !(term ? searchCollapsedHeads : collapsedHeads).has(h.id);
           const headMatches = matchesText(h.name, h.ar);
           const teams = managers.filter(m => m.headId === h.id).map(m => {
             const teamDisabled = isTeamDisabled(m, sales, heads);
