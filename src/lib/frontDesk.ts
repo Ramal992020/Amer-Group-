@@ -109,7 +109,6 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
     'Date',
     'Arrival time',
     ...(includeUnitNumber ? ['Unit Number'] : []),
-    'Reason for visit',
     'Front Desk Admin',
     'Branch',
   ];
@@ -121,7 +120,6 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
     formatDateISO(client.createdAt),
     formatTime(client.createdAt),
     ...(includeUnitNumber ? [isContractInquiryReason(client.reason) ? client.unit : ''] : []),
-    client.reason,
     client.staff,
     client.branch,
   ]);
@@ -166,7 +164,6 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
     { wch: 14 },
     { wch: 14 },
     ...(includeUnitNumber ? [{ wch: 14 }] : []),
-    { wch: 28 },
     { wch: 18 },
     { wch: 12 },
   ];
