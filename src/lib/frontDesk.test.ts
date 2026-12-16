@@ -66,6 +66,18 @@ test('front-desk workbook omits Unit Number when no client needs it and exports 
   assert.equal(sheet[`${String.fromCharCode(65 + headers.indexOf('Branch'))}3`].v, 'RESTA');
 });
 
+test('front-desk workbook omits the Reason for visit column', () => {
+  const workbook = buildFrontDeskWorkbook([
+    makeClient({ reason: DEFAULT_FRONT_DESK_REASON, staff: 'Amira', branch: 'RESTA' }),
+  ]);
+  const sheet = workbook.Sheets['Clients'] as Record<string, { v?: unknown }>;
+  const headers = headerValues(sheet);
+
+  assert.equal(headers.includes('Reason for visit'), false);
+  assert.equal(sheet[`${String.fromCharCode(65 + headers.indexOf('Front Desk Admin'))}2`].v, 'Amira');
+  assert.equal(sheet[`${String.fromCharCode(65 + headers.indexOf('Branch'))}2`].v, 'RESTA');
+});
+
 test('Sales Name follows Mobile and contains the selected seller only for sales interviews', () => {
   const workbook = buildFrontDeskWorkbook([
     makeClient({ id: 'interview-client', salesName: 'Sara', reason: DEFAULT_FRONT_DESK_REASON }),
