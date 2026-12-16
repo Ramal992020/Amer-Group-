@@ -57,10 +57,20 @@ test('front-desk workbook omits Unit Number when no client needs it and exports 
   assert.equal(sheet[`${String.fromCharCode(65 + headers.indexOf('Branch'))}3`].v, 'RESTA');
 });
 
-test('front-desk workbook adds Unit Number only when relevant and leaves it blank on other reasons', () => {
+test('installment-only clients do not add Unit Number to the workbook', () => {
   const workbook = buildFrontDeskWorkbook([
     makeClient({ id: 'payment-client', unit: '00101', reason: 'دفع اقساط' }),
-    makeClient({ id: 'interview-client', name: 'Client Two', reason: DEFAULT_FRONT_DESK_REASON }),
+  ]);
+  const sheet = workbook.Sheets['Clients'] as Record<string, { v?: unknown }>;
+
+  assert.equal(headerValues(sheet).includes('Unit Number'), false);
+});
+
+test('a contract enquiry adds Unit Number and exports it only for contract-enquiry clients', () => {
+  const workbook = buildFrontDeskWorkbook([
+    makeClient({ id: 'contract-client', unit: '00023', reason: 'الاستفسار عن عقود' }),
+    makeClient({ id: 'payment-client', unit: '00101', reason: 'دفع اقساط' }),
+    makeClient({ id: 'interview-client', name: 'Client Three', reason: DEFAULT_FRONT_DESK_REASON }),
   ]);
   const sheet = workbook.Sheets['Clients'] as Record<string, { v?: unknown; t?: string }>;
   const headers = headerValues(sheet);
@@ -68,9 +78,10 @@ test('front-desk workbook adds Unit Number only when relevant and leaves it blan
   const unitColumn = String.fromCharCode(65 + unitColumnIndex);
 
   assert.ok(unitColumnIndex >= 0);
-  assert.equal(sheet[`${unitColumn}2`].v, '00101');
+  assert.equal(sheet[`${unitColumn}2`].v, '00023');
   assert.equal(sheet[`${unitColumn}2`].t, 's');
   assert.equal(sheet[`${unitColumn}3`].v, '');
+  assert.equal(sheet[`${unitColumn}4`].v, '');
 });
 
 test('older front-desk rows inherit their workspace branch while explicit branch choices remain', () => {

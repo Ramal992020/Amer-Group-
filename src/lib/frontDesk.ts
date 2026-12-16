@@ -59,6 +59,10 @@ export const requiresUnitNumber = (reason: string): boolean => {
   ].includes(normalized);
 };
 
+/** The Excel Unit Number column is triggered by contract enquiries only. */
+export const isContractInquiryReason = (reason: string): boolean =>
+  ['الاستفسار عن عقود', 'استفسار عن عقود'].includes(normalizeReason(reason));
+
 /** Add the selected branch to old local records, which predate the branch picker. */
 export const migrateFrontDeskClients = (value: unknown, account: string): FrontDeskClient[] => {
   if (!Array.isArray(value)) return [];
@@ -90,7 +94,7 @@ const formatDateISO = (iso: string): string => {
 
 /** Build the front-desk export. Unit Number is present only when a row needs it. */
 export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBook => {
-  const includeUnitNumber = clients.some((client) => requiresUnitNumber(client.reason));
+  const includeUnitNumber = clients.some((client) => isContractInquiryReason(client.reason));
   const headers = [
     '#',
     'Client Name',
@@ -108,7 +112,7 @@ export const buildFrontDeskWorkbook = (clients: FrontDeskClient[]): XLSX.WorkBoo
     client.mobile,
     formatDateISO(client.createdAt),
     formatTime(client.createdAt),
-    ...(includeUnitNumber ? [requiresUnitNumber(client.reason) ? client.unit : ''] : []),
+    ...(includeUnitNumber ? [isContractInquiryReason(client.reason) ? client.unit : ''] : []),
     client.reason,
     client.staff,
     client.branch,
