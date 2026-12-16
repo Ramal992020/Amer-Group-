@@ -2365,10 +2365,10 @@ function WalkInApp({
             </div>
           </header>
 
-          <main className="flex-1 px-4 pb-28 pt-5 sm:px-6 lg:pb-8">
+          <main className="min-w-0 flex-1 px-4 pb-28 pt-5 sm:px-6 lg:pb-8">
             {/* ═══════ DASHBOARD ═══════ */}
             {tab === 'dashboard' && (
-              <div className="space-y-5">
+              <div className="min-w-0 space-y-5">
                 {/* welcome */}
                 <section className="surface anim-fade-up relative overflow-hidden p-3 sm:p-4">
                   <div aria-hidden className="hero-mesh pointer-events-none absolute inset-0" />
@@ -2417,7 +2417,7 @@ function WalkInApp({
                 </nav>
 
                 {/* current turn + quick actions */}
-                <div className="grid gap-4">
+                <div className="grid min-w-0 grid-cols-1 gap-4">
                   <section className="surface anim-fade-up overflow-hidden">
                     <div className="brand-bar h-1 w-full" />
                     <div className="p-5">
@@ -2494,7 +2494,7 @@ function WalkInApp({
                 </div>
 
                 {/* recent + status */}
-                <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+                <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                   <section className="surface anim-fade-up p-5">
                     <SectionTitle
                       title="آخر النشاطات"

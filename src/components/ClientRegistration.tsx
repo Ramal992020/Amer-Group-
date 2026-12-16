@@ -97,7 +97,7 @@ export const WALK_IN_WA_MESSAGE =
   'نشكرك على انتظارك، ونسعد دائمًا بخدمتك 🤝';
 
 const Field = ({ label, children, htmlFor }: { label: string; children: React.ReactNode; htmlFor?: string }) => (
-  <div>
+  <div className="min-w-0">
     <label htmlFor={htmlFor} className="field-label">{label}</label>
     {children}
   </div>
@@ -250,7 +250,7 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
   };
 
   return (
-    <section className="surface anim-fade-up p-5" style={{ animationDelay: '0.08s' }}>
+    <section className="surface anim-fade-up box-border w-full min-w-0 max-w-full p-4 sm:p-5" style={{ animationDelay: '0.08s' }}>
       <SectionTitle
         title="تسجيل عميل جديد"
         subtitle="دخول عميل جديد — مكتب الاستقبال"
@@ -268,8 +268,8 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
         }
       />
 
-      <form onSubmit={submit} className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <form onSubmit={submit} className="min-w-0 space-y-3">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="اسم العميل *">
             <input
               className="field"
@@ -360,14 +360,14 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
           </select>
         </Field>
         <Field label="الفرع *">
-          <div role="group" aria-label="اختيار فرع العميل" className="grid grid-cols-2 gap-1.5 rounded-xl bg-ink-100 p-1">
+          <div role="group" aria-label="اختيار فرع العميل" className="grid w-full min-w-0 grid-cols-2 gap-1.5 rounded-xl bg-ink-100 p-1">
             {(['SITE', 'RESTA'] as const).map((branch) => (
               <button
                 key={branch}
                 type="button"
                 aria-pressed={form.branch === branch}
                 onClick={() => setForm((f) => ({ ...f, branch }))}
-                className={`rounded-lg py-2.5 text-sm font-black transition ${
+                className={`min-w-0 rounded-lg py-2.5 text-sm font-black transition ${
                   form.branch === branch ? 'bg-brand-600 text-white' : 'text-ink-500 hover:bg-white'
                 }`}
               >
@@ -422,7 +422,7 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
               });
               const currentId = rows.find((r) => r.ticket === 1)?.c.id ?? null;
               return (
-                <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                <ul className="mt-2 max-h-64 min-w-0 space-y-2 overflow-y-auto">
                   {rows.map(({ c, walkIn, ticket }) => {
                     const isCurrent = c.id === currentId;
                     return (
@@ -430,11 +430,11 @@ export function ClientRegistration({ account, salesNames }: { account: string; s
                         key={c.id}
                         className={
                           isCurrent
-                            ? 'flex items-start justify-between gap-2 rounded-xl border-2 border-brand-200 bg-brand-50/50 p-3'
-                            : 'flex items-start justify-between gap-2 rounded-xl border border-ink-100 bg-white p-3'
+                            ? 'flex min-w-0 items-start justify-between gap-2 rounded-xl border-2 border-brand-200 bg-brand-50/50 p-3'
+                            : 'flex min-w-0 items-start justify-between gap-2 rounded-xl border border-ink-100 bg-white p-3'
                         }
                       >
-                        <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
                           {walkIn ? (
                             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-ink-300 text-[8px] font-black text-white">
                               WALK IN

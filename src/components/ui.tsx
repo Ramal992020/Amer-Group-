@@ -107,14 +107,14 @@ export function SectionTitle({
   icon?: ReactNode;
 }) {
   return (
-    <div className="mb-3 flex items-end justify-between gap-3">
-      <div className="flex items-center gap-2.5">
+    <div className="mb-3 flex min-w-0 items-end justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         {icon && (
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">{icon}</span>
         )}
-        <div>
-          <h2 className="font-display text-[17px] font-extrabold leading-tight text-ink-900">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-[12px] font-medium text-ink-400">{subtitle}</p>}
+        <div className="min-w-0">
+          <h2 className="break-words font-display text-[17px] font-extrabold leading-tight text-ink-900">{title}</h2>
+          {subtitle && <p className="mt-0.5 break-words text-[12px] font-medium text-ink-400">{subtitle}</p>}
         </div>
       </div>
       {action}
