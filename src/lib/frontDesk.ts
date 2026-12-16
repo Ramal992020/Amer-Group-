@@ -16,7 +16,7 @@ export interface FrontDeskClient {
   branch: FrontDeskBranch;
 }
 
-export const RECEPTION_STAFF = ['Ramal', 'Amira', 'Aya', 'Kassem'];
+export const RECEPTION_STAFF = ['Mohamed Elramal', 'Amira Emad', 'Aya Dahab', 'Mohamed Kassem'];
 export const DEFAULT_FRONT_DESK_REASON = 'مقابلة مع موظف مبيعات';
 
 /** The fixed reason options; selecting "سبب آخر" enables free text. */
