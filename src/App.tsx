@@ -118,6 +118,7 @@ import {
 } from './lib/sync';
 import type { SyncConfig, SyncStatus } from './lib/sync';
 import { decideSync, nextLocalRevision, pendingStampOf, referenceStamp } from './lib/syncRevision';
+import { currentBusinessDayStart, nextBusinessDayStart, shouldAutoResetAtFour } from './lib/dayRollover';
 import { CurrentTurn } from './components/CurrentTurn';
 import type { BranchVisit, TeamMemberOption, UpcomingTeam } from './components/CurrentTurn';
 import { AttendanceBoard } from './components/AttendanceBoard';
@@ -169,6 +170,26 @@ const asBranch = (value: string | null | undefined): Branch | null => {
 };
 
 const branchLabel = (branch: Branch): string => branch === 'SITE' ? 'الموقع' : 'ريستا';
+
+const autoResetBaselineKey = (account: string): string =>
+  `amer-auto-reset-baseline-${account.trim().toLowerCase()}`;
+
+const readAutoResetBaseline = (account: string): string | null => {
+  try {
+    const value = localStorage.getItem(autoResetBaselineKey(account));
+    return value && Number.isFinite(Date.parse(value)) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+const saveAutoResetBaseline = (account: string, value: string): void => {
+  try {
+    localStorage.setItem(autoResetBaselineKey(account), value);
+  } catch {
+    // Keep auto-reset functional in memory even if storage is unavailable.
+  }
+};
 
 type RemoteAttendanceResult =
   | { kind: 'ok'; state: PersistedWalkin; updatedAt: number; changed: boolean }
@@ -364,6 +385,10 @@ function WalkInApp({
   // يلمس ترتيب الدورة). بيتحفظ مع يوم الفرع وبيتشال أول ما التيم ده يخدم.
   const [pinnedTurn, setPinnedTurn] = useState<PinnedTurn | null>(boot.pinnedTurn ?? null);
   const [lastResetAt, setLastResetAt] = useState<string | null>(boot.lastResetAt);
+  const lastResetAtRef = useRef(lastResetAt);
+  lastResetAtRef.current = lastResetAt;
+  const autoResetBaselinesRef = useRef<Record<string, string>>({});
+  const startNewDayRef = useRef<(options?: { automatic?: boolean; at?: Date }) => void>(() => {});
   const [clientLabel, setClientLabel] = useState('');
   const [visitType, setVisitType] = useState<BranchVisit>(() => defaultVisitFor(account));
   useEffect(() => {
@@ -1177,6 +1202,13 @@ function WalkInApp({
   const activeHeads = activeRoster.heads;
   const activeManagers = activeRoster.managers;
   const activeSales = activeRoster.sales;
+  const frontDeskSalesNames = useMemo(
+    () =>
+      [...new Set([...activeSales.map((person) => person.name), ...activeManagers.map((manager) => manager.name)]
+        .map((name) => name.trim())
+        .filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [activeManagers, activeSales],
+  );
 
   // ── Rotation ──
   const rotationOptions = useMemo(
@@ -2084,8 +2116,7 @@ function WalkInApp({
     onSwitchBranch();
   };
 
-  const resetDay = () => {
-    if (!window.confirm('بدء يوم جديد؟ سيتم مسح الحضور والسجل وترحيل الدور المتبقي.')) return;
+  const startNewDay = (options: { automatic?: boolean; at?: Date } = {}) => {
     // ترحيل دور التيم المتبقي: التيم اللي عليه الدور لم يُخدم بعد يبدأ اليوم الجديد،
     // وإلا يبدأ اليوم من التيم التالي لآخر تيم اتخدم في الدورة.
     // التيم المثبَّت اللي لسه ما خدمش بيبدأ اليوم الجديد، وإلا التيم اللي عليه
@@ -2107,9 +2138,67 @@ function WalkInApp({
     setClientLabel('');
     setPinnedTurn(null);
     setUndoStack([]);
-    setLastResetAt(new Date().toISOString());
-    toast('success', 'تم بدء يوم جديد');
+    const resetAt = options.at ?? new Date();
+    const resetAtIso = resetAt.toISOString();
+    lastResetAtRef.current = resetAtIso;
+    setLastResetAt(resetAtIso);
+    toast(
+      'success',
+      options.automatic ? 'تم بدء يوم جديد تلقائياً عند 4:00 صباحاً' : 'تم بدء يوم جديد',
+    );
   };
+  startNewDayRef.current = startNewDay;
+
+  const resetDay = () => {
+    if (!window.confirm('بدء يوم جديد؟ سيتم مسح الحضور والسجل وترحيل الدور المتبقي.')) return;
+    startNewDay();
+  };
+
+  useEffect(() => {
+    if (syncStatus === 'connecting') return;
+
+    let timer: number | undefined;
+    const checkAndSchedule = () => {
+      const now = new Date();
+      const boundary = currentBusinessDayStart(now);
+      const savedResetAt = lastResetAtRef.current;
+      const accountKey = account.trim().toLowerCase();
+      const knownResetAt = savedResetAt && Number.isFinite(Date.parse(savedResetAt))
+        ? savedResetAt
+        : readAutoResetBaseline(account) ?? autoResetBaselinesRef.current[accountKey] ?? null;
+
+      if (!knownResetAt) {
+        // Existing installations may not have a reset timestamp. Save a
+        // device-local baseline without mutating or clearing the shared board.
+        const baseline = boundary.toISOString();
+        autoResetBaselinesRef.current[accountKey] = baseline;
+        saveAutoResetBaseline(account, baseline);
+      } else if (shouldAutoResetAtFour(now, knownResetAt)) {
+        startNewDayRef.current({ automatic: true, at: boundary });
+      }
+
+      const nextBoundary = nextBusinessDayStart(new Date());
+      const delay = Math.max(0, nextBoundary.getTime() - Date.now());
+      timer = window.setTimeout(checkAndSchedule, delay);
+    };
+    const checkNow = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      checkAndSchedule();
+    };
+
+    checkNow();
+    const interval = window.setInterval(checkNow, 60_000);
+    document.addEventListener('visibilitychange', checkNow);
+    window.addEventListener('focus', checkNow);
+    window.addEventListener('pageshow', checkNow);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkNow);
+      window.removeEventListener('focus', checkNow);
+      window.removeEventListener('pageshow', checkNow);
+    };
+  }, [account, lastResetAt, syncStatus]);
 
   const syncMeta = {
     synced: { cls: 'badge-green', icon: <Cloud className="size-3" /> },
@@ -2401,7 +2490,7 @@ function WalkInApp({
                     </div>
                   </section>
 
-                  <ClientRegistration account={account} />
+                  <ClientRegistration account={account} salesNames={frontDeskSalesNames} />
                 </div>
 
                 {/* recent + status */}

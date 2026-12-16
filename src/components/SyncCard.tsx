@@ -12,6 +12,7 @@ import {
   Info,
   UploadCloud,
   AlertTriangle,
+  ChevronDown,
 } from 'lucide-react';
 import type { SyncStatus } from '../lib/sync';
 import { SQL_SETUP, getSyncConfig, normalizeUrl } from '../lib/sync';
@@ -60,6 +61,7 @@ export function SyncCard({
   const [sqlCopied, setSqlCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refBusy, setRefBusy] = useState(false);
+  const [expanded, setExpanded] = useState(true);
 
   const copySql = async () => {
     try {
@@ -123,14 +125,27 @@ export function SyncCard({
         title="المزامنة بين الأجهزة"
         subtitle={meta.text}
         icon={<Cloud className="size-4.5" strokeWidth={2.1} />}
-        action={
-          <span className={cn('badge shrink-0', meta.badge)}>
-            {meta.icon}
-            {account}
-          </span>
-        }
+        action={(
+          <div className="flex items-center gap-1.5">
+            <span className={cn('badge shrink-0', meta.badge)}>
+              {meta.icon}
+              {account}
+            </span>
+            <button
+              type="button"
+              onClick={() => setExpanded((open) => !open)}
+              aria-expanded={expanded}
+              aria-label={expanded ? 'طي المزامنة بين الأجهزة' : 'فتح المزامنة بين الأجهزة'}
+              className="grid size-9 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-700"
+            >
+              <ChevronDown className={cn('size-4 transition', expanded && 'rotate-180')} />
+            </button>
+          </div>
+        )}
       />
 
+      {expanded && (
+        <>
       <div className="mb-3 flex gap-2 rounded-xl border border-ink-100 bg-ink-50 px-3 py-2.5">
         <Info className="mt-0.5 size-3.5 shrink-0 text-brand-600" />
         <p className="text-[11.5px] font-medium leading-relaxed text-ink-500">
@@ -283,6 +298,8 @@ export function SyncCard({
           </div>
         )}
       </div>
+        </>
+      )}
     </section>
   );
 }
