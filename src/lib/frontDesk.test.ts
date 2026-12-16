@@ -40,9 +40,13 @@ test('sales interview is the default reason and appears first in the options', (
   assert.equal(isSalesInterviewReason(' مقابلة مع موظف مبيعات '), true);
 });
 
-test('reception staff defaults to Ramal and no longer includes Khaled', () => {
-  assert.equal(RECEPTION_STAFF[0], 'Ramal');
-  assert.equal(RECEPTION_STAFF.includes('Khaled'), false);
+test('reception staff uses the updated names in the registration selector', () => {
+  assert.deepEqual(RECEPTION_STAFF, [
+    'Mohamed Elramal',
+    'Amira Emad',
+    'Aya Dahab',
+    'Mohamed Kassem',
+  ]);
 });
 
 test('unit number is required only for contract and installment reasons', () => {
