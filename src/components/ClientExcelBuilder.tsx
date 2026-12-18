@@ -153,7 +153,7 @@ export function ClientExcelBuilder({ sales, account }: { sales: SalesPerson[]; a
   const [draft, setDraft] = useState<Draft>(initialDraft);
   const [showNewConsultant, setShowNewConsultant] = useState(false);
   const [newConsultant, setNewConsultant] = useState('');
-  // Latest WALK IN registration (name + mobile + registration time) published by
+  // Latest WALK IN registration (name + optional mobile + registration time) published by
   // the reception form.
   const [prefill, setPrefill] = useState<WalkInPrefill | null>(() => readWalkInPrefill(account));
   const [autoFilled, setAutoFilled] = useState(false);
@@ -192,7 +192,9 @@ export function ClientExcelBuilder({ sales, account }: { sales: SalesPerson[]; a
       };
       setPrefill(incoming);
       applyPrefill(incoming);
-      toast('success', 'تم ملء الاسم والموبايل ووقت الوصول من تسجيل WALK IN');
+      toast('success', incoming.mobile
+        ? 'تم ملء الاسم والموبايل ووقت الوصول من تسجيل WALK IN'
+        : 'تم ملء الاسم ووقت الوصول من تسجيل WALK IN');
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key === walkinPrefillKey(account)) setPrefill(readWalkInPrefill(account));
@@ -306,7 +308,9 @@ export function ClientExcelBuilder({ sales, account }: { sales: SalesPerson[]; a
               type="button"
               onClick={() => {
                 applyPrefill(prefill);
-                toast('success', 'تم ملء الاسم والموبايل ووقت الوصول من تسجيل WALK IN');
+                toast('success', prefill.mobile
+                  ? 'تم ملء الاسم والموبايل ووقت الوصول من تسجيل WALK IN'
+                  : 'تم ملء الاسم ووقت الوصول من تسجيل WALK IN');
               }}
               className="flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-right transition hover:border-emerald-300"
             >

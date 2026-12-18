@@ -83,6 +83,18 @@ test('front-desk workbook omits the Reason for visit column', () => {
   assert.equal(sheet[`${String.fromCharCode(65 + headers.indexOf('Branch'))}2`].v, 'RESTA');
 });
 
+test('front-desk workbook keeps Mobile column blank when a client has no phone number', () => {
+  const workbook = buildFrontDeskWorkbook([makeClient({ id: 'no-phone-client', mobile: '' })]);
+  const sheet = workbook.Sheets['Clients'] as Record<string, { v?: unknown; t?: string }>;
+  const headers = headerValues(sheet);
+  const mobileColumnIndex = headers.indexOf('Mobile');
+  const mobileColumn = String.fromCharCode(65 + mobileColumnIndex);
+
+  assert.ok(mobileColumnIndex >= 0);
+  assert.equal(sheet[`${mobileColumn}2`].v ?? '', '');
+  assert.equal(sheet[`${mobileColumn}2`].t, 's');
+});
+
 test('Sales Name follows Mobile and contains the selected seller only for sales interviews', () => {
   const workbook = buildFrontDeskWorkbook([
     makeClient({ id: 'interview-client', salesName: 'Sara', reason: DEFAULT_FRONT_DESK_REASON }),
