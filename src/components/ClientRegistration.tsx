@@ -34,8 +34,8 @@ import {
 } from '../lib/frontDeskSync';
 import type { FrontDeskSyncSnapshot } from '../lib/frontDeskSync';
 
-/** Shared bridge: when a WALK IN client is registered, their name + mobile are
- * published so the Porsaid report form can auto-fill CLIENT NAME & MOBILE. */
+/** Shared bridge: a WALK IN registration publishes the name, optional mobile,
+ * and arrival time so the Porsaid report form can auto-fill available details. */
 export const WALKIN_PREFILL_EVENT = 'amer:walkin-prefill';
 
 export interface WalkInPrefill {
@@ -54,8 +54,8 @@ export const readWalkInPrefill = (account: string): WalkInPrefill | null => {
     const raw = localStorage.getItem(walkinPrefillKey(account));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as WalkInPrefill;
-    if (!parsed?.name || !parsed?.mobile) return null;
-    return parsed;
+    if (typeof parsed?.name !== 'string' || !parsed.name.trim()) return null;
+    return { ...parsed, mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '' };
   } catch {
     return null;
   }
@@ -146,6 +146,7 @@ export function ClientRegistration({
   const [salesNameQuery, setSalesNameQuery] = useState('');
   const [error, setError] = useState('');
   const [justSaved, setJustSaved] = useState<number | null>(null);
+  const [lastSavedHasMobile, setLastSavedHasMobile] = useState(false);
   const [lastWasWalkIn, setLastWasWalkIn] = useState(false);
   const [lastWalkInBranch, setLastWalkInBranch] = useState<FrontDeskBranch>(() => branchForAccount(account));
 
@@ -342,7 +343,6 @@ export function ClientRegistration({
     e.preventDefault();
     const missing: string[] = [];
     if (!form.name.trim()) missing.push('الاسم');
-    if (!form.mobile.trim()) missing.push('رقم الموبايل');
     if (unitRequired && !form.unit.trim()) missing.push('رقم الوحدة');
     if (salesInterview && !salesNames.includes(form.salesName)) {
       missing.push(salesNameQuery.trim() ? 'اختيار اسم السيلز أو المدير من النتائج' : 'اسم السيلز / المدير');
@@ -380,12 +380,13 @@ export function ClientRegistration({
     }
     commitSnapshot(putFrontDeskClient(syncSnapshotRef.current, client, nextClientRevision(client.id)));
     setJustSaved(queueNum);
+    setLastSavedHasMobile(Boolean(client.mobile));
     const walkIn = isWalkInReason(finalReason);
     setLastWasWalkIn(walkIn);
     setLastWalkInBranch(client.branch);
     if (walkIn) {
-      // Publish name + mobile + registration time in the selected branch so
-      // its Porsaid report can auto-fill CLIENT NAME, MOBILE and Arrival time.
+      // Publish the name, optional mobile, and registration time in the selected
+      // branch so its Porsaid report can auto-fill whichever details are available.
       try {
         localStorage.setItem(
           walkinPrefillKey(client.branch),
@@ -508,7 +509,7 @@ export function ClientRegistration({
               placeholder="الاسم الكامل للعميل"
             />
           </Field>
-          <Field label="رقم الموبايل *">
+          <Field label="رقم الموبايل (اختياري)">
             <input
               dir="ltr"
               inputMode="tel"
@@ -614,9 +615,11 @@ export function ClientRegistration({
         )}
         {justSaved !== null && (
           <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] font-bold text-emerald-700">
-            تم تسجيل العميل بنجاح — رسالة الواتساب جاهزة.
+            {lastSavedHasMobile
+              ? 'تم تسجيل العميل بنجاح — رسالة الواتساب جاهزة.'
+              : 'تم تسجيل العميل بنجاح — بدون رقم موبايل.'}
             {lastWasWalkIn && lastWalkInBranch === branchForAccount(account) &&
-              ' وتم ملء الاسم والموبايل ووقت الوصول تلقائياً في تقرير Porsaid.'}
+              ` وتم ملء الاسم${lastSavedHasMobile ? ' والموبايل' : ''} ووقت الوصول تلقائياً في تقرير Porsaid.`}
             {lastWasWalkIn && lastWalkInBranch !== branchForAccount(account) &&
               ` وتم حفظه في شيت WALK IN لفرع ${lastWalkInBranch}؛ افتح الفرع نفسه لإكمال تقرير Porsaid.`}
           </p>
@@ -708,16 +711,18 @@ export function ClientRegistration({
                             إنهاء
                           </button>
                           <div className="flex gap-1.5">
-                            <a
-                              href={waLink(c, ticket ?? active.length)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="grid size-8 place-items-center rounded-lg bg-[#25D366] text-white transition hover:brightness-105"
-                              title="إرسال رسالة واتساب"
-                              aria-label="إرسال رسالة واتساب"
-                            >
-                              <MessageCircle className="size-4" />
-                            </a>
+                            {c.mobile.trim() && (
+                              <a
+                                href={waLink(c, ticket ?? active.length)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="grid size-8 place-items-center rounded-lg bg-[#25D366] text-white transition hover:brightness-105"
+                                title="إرسال رسالة واتساب"
+                                aria-label="إرسال رسالة واتساب"
+                              >
+                                <MessageCircle className="size-4" />
+                              </a>
+                            )}
                             <button
                               type="button"
                               onClick={() => removeClient(c.id)}
